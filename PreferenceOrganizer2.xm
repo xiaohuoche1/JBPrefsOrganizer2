@@ -110,7 +110,16 @@ static NSString *PO2BundlePathForSpecifier(PSSpecifier *s) {
 // 系统项 → system；插件（含 roothide 的 jbroot，路径里可能带 Containers）→ tweak；其余 App → app
 static NSString *PO2CategoryForSpecifier(PSSpecifier *s) {
 	NSString *path = PO2BundlePathForSpecifier(s);
-	if (!path.length) return nil;
+	if (!path.length) {
+		// 解析不到路径时按 identifier 兜底：com.apple.* 归系统，其余带点的归插件
+		id ident = [s propertyForKey:@"identifier"];
+		if ([ident isKindOfClass:[NSString class]] && [(NSString *)ident length]) {
+			NSString *i = ident;
+			if ([i hasPrefix:@"com.apple."] || [i hasPrefix:@"com.apple"]) return @"system";
+			if ([i rangeOfString:@"."].location != NSNotFound) return @"tweak";
+		}
+		return nil;
+	}
 
 	if ([path rangeOfString:@"/System/Library/"].location != NSNotFound) return @"system";
 	if ([path rangeOfString:@"/Library/PreferenceBundles/"].location != NSNotFound) return @"tweak";
