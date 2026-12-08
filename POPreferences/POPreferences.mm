@@ -93,6 +93,28 @@ static NSString *const JBSelfBundle = @"POPreferences";
 			[list addObject:info];
 		}
 	}
+	// 补：用户手动加进来的入口
+	NSDictionary *custom = [self jbCustomEntries];
+	for (NSString *name in custom) {
+		NSString *detail = custom[name];
+		if (![detail isKindOfClass:[NSString class]] || !detail.length) continue;
+		BOOL dup = NO;
+		for (NSDictionary *info in list) {
+			if ([info[@"label"] isEqualToString:name]) { dup = YES; break; }
+		}
+		if (dup) continue;
+		Class cls = [self jbResolveLooseClass:detail];
+		if (!cls) continue;
+		NSMutableDictionary *info = [NSMutableDictionary dictionary];
+		info[@"label"] = name;
+		info[@"detail"] = detail;
+		info[@"bundle"] = @"";
+		info[@"plistFile"] = @"custom";
+		NSString *bpath = [[NSBundle bundleForClass:cls] bundlePath];
+		if ([bpath isKindOfClass:[NSString class]] && bpath.length) info[@"bundle"] = bpath;
+		[list addObject:info];
+	}
+
 	// 补：有的插件不走入口 plist，直接把行塞进设置根页（如 禁字诀、Touch-Viz）。
 	// 注入侧已把这些行的 detail 类名记在 JBRootRows 里，这里据此补建入口。
 	NSDictionary *rows = [[[NSUserDefaults alloc] initWithSuiteName:JBDomain] dictionaryForKey:@"JBRootRows"];
@@ -191,6 +213,29 @@ static NSString *const JBSelfBundle = @"POPreferences";
 	return Nil;
 }
 
+// 有些插件的设置类藏在没被框架加载的包里，先把所有包 load 一遍再找
+- (Class)jbResolveLooseClass:(NSString *)clsName {
+	if (![clsName isKindOfClass:[NSString class]] || !clsName.length) return Nil;
+	Class c = NSClassFromString(clsName);
+	if (c) return c;
+
+	NSFileManager *fm = [NSFileManager defaultManager];
+	NSArray *dirs = @[ PO2JBPath(@"/Library/PreferenceBundles"), @"/Library/PreferenceBundles" ];
+	for (NSString *dir in dirs) {
+		NSArray *items = [fm contentsOfDirectoryAtPath:dir error:nil];
+		for (NSString *item in items) {
+			if (![item.pathExtension isEqualToString:@"bundle"]) continue;
+			@try {
+				NSBundle *b = [NSBundle bundleWithPath:[dir stringByAppendingPathComponent:item]];
+				if (b) [b load];
+			} @catch (NSException *e) {}
+			c = NSClassFromString(clsName);
+			if (c) return c;
+		}
+	}
+	return Nil;
+}
+
 - (Class)jbControllerClassInsideBundle:(NSString *)bundlePath {
 	Class found = Nil;
 	int count = objc_getClassList(NULL, 0);
@@ -228,6 +273,11 @@ static NSString *const JBFavKey = @"JBFavorites";
 	if ([d isKindOfClass:[NSString class]] && d.length) return d;
 	NSString *l = info[@"label"];
 	return [l isKindOfClass:[NSString class]] ? l : nil;
+}
+
+- (NSDictionary *)jbCustomEntries {
+	NSDictionary *d = [[self jbDefaults] dictionaryForKey:@"JBCustomEntries"];
+	return [d isKindOfClass:[NSDictionary class]] ? d : @{};
 }
 
 - (NSArray *)jbFavorites {
@@ -608,6 +658,28 @@ static NSString *const JBFavKey = @"JBFavorites";
 
 static const NSInteger JBHideButtonTagBase = 9100;
 static const NSInteger JBStarButtonTagBase = 9200;
+static const NSInteger JBActionMaskTagBase = 9300;
+
+- (void)jbActionMaskTap:(UIButton *)btn {
+	NSString *packed = btn.accessibilityIdentifier;
+	NSArray *parts = [packed componentsSeparatedByString:@"\n"];
+	if (parts.count < 2) return;
+	NSString *sel = parts[0];
+	NSString *arg = parts[1];
+	if (!sel.length) return;
+	@try {
+		// performSelector 的参数个数随动作不同，用 IMP 调用规避
+		SEL s = NSSelectorFromString(sel);
+		if (![self respondsToSelector:s]) return;
+		if (arg.length) {
+			[self performSelector:s withObject:arg];
+		} else {
+			[self performSelector:s];
+		}
+	} @catch (NSException *e) {
+		NSLog(@"季伯归类: 动作 %@ 失败 %@", sel, e);
+	}
+}
 
 - (void)jbStarTap:(UIButton *)btn {
 	NSString *sig = btn.accessibilityIdentifier;
@@ -656,6 +728,29 @@ static const NSInteger JBStarButtonTagBase = 9200;
 			mask.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
 		} else {
 			mask.hidden = YES;
+		}
+
+		// 1b) 普通动作按钮行（恢复默认顺序、未纳入归类等）：也盖一个遮罩，否则 PSButtonCell 点不动
+		NSString *act = [spec propertyForKey:@"jb_action"];
+		UIButton *actMask = nil;
+		for (UIView *v in cell.contentView.subviews) {
+			if ([v isKindOfClass:[UIButton class]] && v.tag >= JBActionMaskTagBase) { actMask = (UIButton *)v; break; }
+		}
+		if (![idx isKindOfClass:[NSNumber class]] && [act isKindOfClass:[NSString class]] && act.length) {
+			if (!actMask) {
+				actMask = [UIButton buttonWithType:UIButtonTypeCustom];
+				actMask.tag = JBActionMaskTagBase;
+				actMask.backgroundColor = [UIColor clearColor];
+				[actMask addTarget:self action:@selector(jbActionMaskTap:) forControlEvents:UIControlEventTouchUpInside];
+				[cell.contentView addSubview:actMask];
+			}
+			NSString *arg = [spec propertyForKey:@"jb_actionArg"];
+			actMask.accessibilityIdentifier = [NSString stringWithFormat:@"%@\n%@", act, ([arg isKindOfClass:[NSString class]] ? arg : @"")];
+			actMask.hidden = NO;
+			actMask.frame = cell.contentView.bounds;
+			actMask.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+		} else {
+			actMask.hidden = YES;
 		}
 
 		// 2) 插件行：右侧常驻星标，点它置顶/取消
