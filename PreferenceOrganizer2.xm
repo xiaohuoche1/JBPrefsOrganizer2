@@ -28,26 +28,59 @@ static NSMutableSet *JBHiddenLabels = nil;
 static NSTimeInterval JBHiddenStamp = 0;
 
 static NSMutableArray *JBSeenNames = nil;
+static NSMutableDictionary *JBSeenRows = nil;   // 名字 -> {detail, bundle}
+static BOOL JBRowsDirty = NO;
 
-static void JBRecordRootName(NSString *name) {
-	if (![name isKindOfClass:[NSString class]] || name.length == 0) return;
-	if ([name isEqualToString:@"季伯归类"]) return;
-	if (!JBSeenNames) {
-		JBSeenNames = [[NSMutableArray alloc] init];
-		@try {
+static void JBPersistRootRows(void) {
+	if (!JBRowsDirty) return;
+	JBRowsDirty = NO;
+	@try {
+		NSUserDefaults *d = [[NSUserDefaults alloc] initWithSuiteName:@"com.jiboteng.prefsorganizer"];
+		if (JBSeenNames) [d setObject:JBSeenNames forKey:@"JBRootNames"];
+		if (JBSeenRows) [d setObject:JBSeenRows forKey:@"JBRootRows"];
+		[d synchronize];
+		[d release];
+	} @catch (NSException *e) {}
+}
+
+// 把根页每一行的名字 + detail 类 + bundle 记下来，供收纳页补建入口
+static void JBRecordRootSpec(PSSpecifier *spec) {
+	@try {
+		if (!spec) return;
+		NSString *name = nil;
+		@try { name = [spec name]; } @catch (NSException *e) {}
+		if (![name isKindOfClass:[NSString class]] || name.length == 0) return;
+		if ([name isEqualToString:@"季伯归类"]) return;
+
+		if (!JBSeenNames) {
+			JBSeenNames = [[NSMutableArray alloc] init];
+			JBSeenRows = [[NSMutableDictionary alloc] init];
 			NSUserDefaults *d = [[NSUserDefaults alloc] initWithSuiteName:@"com.jiboteng.prefsorganizer"];
 			NSArray *a = [d arrayForKey:@"JBRootNames"];
 			if ([a isKindOfClass:[NSArray class]]) [JBSeenNames addObjectsFromArray:a];
+			NSDictionary *rows = [d dictionaryForKey:@"JBRootRows"];
+			if ([rows isKindOfClass:[NSDictionary class]]) [JBSeenRows addEntriesFromDictionary:rows];
 			[d release];
-		} @catch (NSException *e) {}
-	}
-	if ([JBSeenNames containsObject:name]) return;
-	[JBSeenNames addObject:name];
-	@try {
-		NSUserDefaults *d = [[NSUserDefaults alloc] initWithSuiteName:@"com.jiboteng.prefsorganizer"];
-		[d setObject:JBSeenNames forKey:@"JBRootNames"];
-		[d synchronize];
-		[d release];
+		}
+
+		if (![JBSeenNames containsObject:name]) {
+			[JBSeenNames addObject:name];
+			JBRowsDirty = YES;
+		}
+
+		NSString *detail = JBDetailName(spec);
+		NSString *bundle = JBStringProperty(spec, @"bundle");
+		NSDictionary *cur = [JBSeenRows objectForKey:name];
+		if (detail.length || bundle.length) {
+			NSMutableDictionary *info = [NSMutableDictionary dictionary];
+			if ([cur isKindOfClass:[NSDictionary class]]) [info addEntriesFromDictionary:cur];
+			if (detail.length) info[@"detail"] = detail;
+			if (bundle.length) info[@"bundle"] = bundle;
+			if (![cur isEqual:info]) {
+				[JBSeenRows setObject:info forKey:name];
+				JBRowsDirty = YES;
+			}
+		}
 	} @catch (NSException *e) {}
 }
 
@@ -235,6 +268,7 @@ static BOOL JBIsOursSpecifier(PSSpecifier *spec) {
 }
 
 static BOOL JBIsThirdPartyTweakRow(PSSpecifier *spec) {
+	JBPersistRootRows();
 	if (!spec) return NO;
 	// 自己的入口：只留一个，重复的压掉
 	if (JBIsOursSpecifier(spec)) {
@@ -312,9 +346,7 @@ static CGFloat JBHeightHook(id self, SEL _cmd, UITableView *tableView, NSIndexPa
 		if (JBIsRootController(self)) {
 			PSSpecifier *spec = JBSpecifierAtIndexPath(self, indexPath);
 			if (spec && !JBIsGroupRow(spec) && ![JBDetailName(spec) isEqualToString:@"JBTweakFolderController"]) {
-				NSString *n = nil;
-				@try { n = [spec name]; } @catch (NSException *e) {}
-				JBRecordRootName(n);
+				JBRecordRootSpec(spec);
 			}
 			if (spec && JBIsThirdPartyTweakRow(spec)) return 0.0f;
 		}
@@ -340,9 +372,7 @@ static void JBWillDisplayHook(id self, SEL _cmd, UITableView *tableView, UITable
 			} @catch (NSException *e) {}
 			if (!spec) spec = JBSpecifierAtIndexPath(self, indexPath);
 			if (spec && !JBIsGroupRow(spec) && ![JBDetailName(spec) isEqualToString:@"JBTweakFolderController"]) {
-				NSString *n = nil;
-				@try { n = [spec name]; } @catch (NSException *e) {}
-				JBRecordRootName(n);
+				JBRecordRootSpec(spec);
 			}
 			BOOL hide = (spec && JBIsThirdPartyTweakRow(spec));
 			cell.hidden = hide;

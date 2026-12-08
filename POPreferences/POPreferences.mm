@@ -15,10 +15,13 @@ static NSString *const JBOrderKey = @"JBOrder";
 static NSString *const JBSelfBundle = @"POPreferences";
 
 @interface JBTweakFolderController : PSListController {
+
 	NSMutableArray *_entrySpecs;   // 当前顺序下的条目 specifier（不含分组行/按钮行）
 	NSMutableArray *_entryDicts;   // 与 _entrySpecs 一一对应的原始 entry 信息
 	NSMutableArray *_cleanupLabels; // 根页清理行的条目名（按行序）
 }
+- (Class)jbControllerClassInsideBundle:(NSString *)bundlePath;
+- (NSString *)jbBundlePathForName:(NSString *)bundle;
 @end
 
 @implementation JBTweakFolderController
@@ -87,6 +90,76 @@ static NSString *const JBSelfBundle = @"POPreferences";
 			[list addObject:info];
 		}
 	}
+	// 补：有的插件不走入口 plist，直接把行塞进设置根页（如 禁字诀、Touch-Viz）。
+	// 注入侧已把这些行的 detail 类名记在 JBRootRows 里，这里据此补建入口。
+	NSDictionary *rows = [[[NSUserDefaults alloc] initWithSuiteName:JBDomain] dictionaryForKey:@"JBRootRows"];
+	if ([rows isKindOfClass:[NSDictionary class]]) {
+		for (NSString *name in rows) {
+			NSDictionary *r = rows[name];
+			if (![r isKindOfClass:[NSDictionary class]]) continue;
+			NSString *detail = r[@"detail"];
+			if (![detail isKindOfClass:[NSString class]] || detail.length == 0) continue;
+
+			BOOL dup = NO;
+			for (NSDictionary *info in list) {
+				if ([info[@"label"] isEqualToString:name] || [info[@"detail"] isEqualToString:detail]) { dup = YES; break; }
+			}
+			if (dup) continue;
+
+			Class cls = NSClassFromString(detail);
+			if (!cls) continue;
+			NSString *imgPath = nil;
+			const char *img = class_getImageName(cls);
+			if (img) imgPath = [NSString stringWithUTF8String:img];
+			if (imgPath && ([imgPath containsString:@"/System/"] || [imgPath containsString:@"/Applications/"])) continue;
+
+			NSMutableDictionary *info = [NSMutableDictionary dictionary];
+			info[@"bundle"] = @"";
+			info[@"label"] = name;
+			info[@"detail"] = detail;
+			info[@"plistFile"] = @"runtime";
+			NSString *bpath = [[NSBundle bundleForClass:cls] bundlePath];
+			if ([bpath isKindOfClass:[NSString class]] && bpath.length) info[@"bundle"] = bpath;
+			[list addObject:info];
+			NSLog(@"季伯归类: 补建运行时入口 %@ (%@)", name, detail);
+		}
+	}
+
+	// 补：目录里存在设置包、但没进入口清单的，也按 Info.plist 名字建一条
+	for (NSString *dir in dirs) {
+		NSArray *items = [fm contentsOfDirectoryAtPath:dir error:nil];
+		for (NSString *item in items) {
+			if (![item.pathExtension isEqualToString:@"bundle"]) continue;
+			NSString *stem = [item stringByDeletingPathExtension];
+			if ([stem isEqualToString:JBSelfBundle]) continue;
+			BOOL dup = NO;
+			for (NSDictionary *info in list) {
+				NSString *b = info[@"bundle"];
+				if ([b isKindOfClass:[NSString class]] &&
+				    ([b localizedCaseInsensitiveContainsString:stem] || [stem localizedCaseInsensitiveContainsString:[[b lastPathComponent] stringByDeletingPathExtension]])) { dup = YES; break; }
+			}
+			if (dup) continue;
+
+			NSString *path = [dir stringByAppendingPathComponent:item];
+			NSBundle *b = [NSBundle bundleWithPath:path];
+			if (!b) continue;
+			@try { [b load]; } @catch (NSException *e) { continue; }
+			Class cls = [self jbControllerClassInsideBundle:path];
+			if (!cls) continue;
+
+			NSString *label = [b objectForInfoDictionaryKey:@"CFBundleDisplayName"];
+			if (![label isKindOfClass:[NSString class]] || !label.length) label = [b objectForInfoDictionaryKey:@"CFBundleName"];
+			if (![label isKindOfClass:[NSString class]] || !label.length) label = stem;
+
+			NSMutableDictionary *info = [NSMutableDictionary dictionary];
+			info[@"bundle"] = path;
+			info[@"label"] = label;
+			info[@"detail"] = NSStringFromClass(cls);
+			info[@"plistFile"] = @"bundle";
+			[list addObject:info];
+		}
+	}
+
 	return list;
 }
 
