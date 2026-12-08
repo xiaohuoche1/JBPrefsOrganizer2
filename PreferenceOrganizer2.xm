@@ -163,6 +163,17 @@ static NSMutableArray *PO2OrganizeSpecifiers(NSArray *input, PSListController *r
 		}
 		if (PO2IsGroup(s)) continue;
 		NSString *category = PO2CategoryForSpecifier(s);
+
+		// 连接组（WIFI / BLUETOOTH / CELLULAR / AIRPLANE_MODE…）的 identifier 是全大写，
+		// 系统会在蓝牙/网络状态变化时回调这些 specifier，搬去二级页会 SIGSEGV，原地保留。
+		id rawIdent = [s propertyForKey:@"identifier"];
+		if ([category isEqualToString:@"system"] && [rawIdent isKindOfClass:[NSString class]]) {
+			NSString *ident = rawIdent;
+			NSCharacterSet *lower = [NSCharacterSet lowercaseLetterCharacterSet];
+			if (ident.length && [ident rangeOfCharacterFromSet:lower].location == NSNotFound) {
+				category = nil;
+			}
+		}
 		if (!category) continue;
 		if ([category isEqualToString:@"tweak"])       [tweaks addObject:s];
 		else if ([category isEqualToString:@"app"])    [apps addObject:s];
@@ -286,6 +297,26 @@ static NSMutableArray *PO2RunOrganize(PSListController *self, NSMutableArray *sp
 -(void) viewWillAppear:(BOOL)animated {
 	%orig;
 	[self reloadSpecifiers];
+}
+
+-(void) _setupiCloudSpecifier:(id)specifier {
+	if (!specifier) return;
+	%orig;
+}
+
+-(void) _setupiCloudSpecifierAsync:(id)specifier {
+	if (!specifier) return;
+	%orig;
+}
+
+-(void) appleAccountsDidChange {
+	if (![self specifierForID:@"CASTLE"]) return;
+	%orig;
+}
+
+-(void) bluetoothPowerChanged:(id)note {
+	if (![self specifierForID:@"BLUETOOTH"] && ![self specifierForID:@"Bluetooth"]) return;
+	%orig;
 }
 
 %end
