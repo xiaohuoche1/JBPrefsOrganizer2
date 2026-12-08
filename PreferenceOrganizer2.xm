@@ -147,9 +147,8 @@ static PSSpecifier *PO2LinkSpecifier(NSString *label, NSString *category, Class 
 	return link;
 }
 
-static NSMutableArray *PO2OrganizeSpecifiers(NSArray *input, PSListController *root) {
-	if (!input.count) return nil;
-	NSMutableArray *specs = [input mutableCopy];
+static BOOL PO2OrganizeSpecifiers(NSMutableArray *specs, PSListController *root) {
+	if (!specs.count) return NO;
 
 	NSMutableArray *tweaks = [NSMutableArray array];
 	NSMutableArray *apps = [NSMutableArray array];
@@ -181,7 +180,7 @@ static NSMutableArray *PO2OrganizeSpecifiers(NSArray *input, PSListController *r
 		[toRemove addObject:s];
 	}
 
-	if (!toRemove.count) return nil;
+	if (!toRemove.count) return NO;
 
 	[specs removeObjectsInArray:toRemove];
 
@@ -198,7 +197,7 @@ static NSMutableArray *PO2OrganizeSpecifiers(NSArray *input, PSListController *r
 	AppStoreAppSpecifiers = apps;
 	AppleAppSpecifiers = system;
 
-	if (!tweaks.count && !apps.count && !system.count) return nil;
+	if (!tweaks.count && !apps.count && !system.count) return NO;
 
 	NSString *iconsDir = PO2JBPath(@"/Library/PreferenceBundles/POPreferences.bundle");
 	NSMutableArray *entries = [NSMutableArray array];
@@ -224,7 +223,7 @@ static NSMutableArray *PO2OrganizeSpecifiers(NSArray *input, PSListController *r
 	[group setName:[NSString stringWithFormat:@"季伯归类 · 插件 %lu / 应用 %lu / 系统 %lu", (unsigned long)tweaks.count, (unsigned long)apps.count, (unsigned long)system.count]];
 	NSIndexSet *set = [NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, entries.count)];
 	[specs insertObjects:entries atIndexes:set];
-	return specs;
+	return YES;
 }
 
 #pragma mark - 分类页
@@ -276,27 +275,32 @@ static NSMutableArray *PO2OrganizeSpecifiers(NSArray *input, PSListController *r
 
 static BOOL po2Organizing = NO;
 
+// 只在取值方法里就地改数组 / 直接改 _specifiers 实例变量，
+// 绝不调用 setSpecifiers:（在 viewDidLoad 期间调用会 SIGBUS，1.0.3 就是这么炸的）
 static NSMutableArray *PO2RunOrganize(PSListController *self, NSMutableArray *specs) {
 	if (po2Organizing) return specs;
 	po2Organizing = YES;
 	PO2InitPrefs();
-	NSMutableArray *arranged = PO2OrganizeSpecifiers(specs, self);
+
+	NSMutableArray *work = specs;
+	BOOL copied = NO;
+	if (![specs isKindOfClass:[NSMutableArray class]]) {
+		work = specs ? [specs mutableCopy] : [NSMutableArray array];
+		copied = YES;
+	}
+	BOOL changed = PO2OrganizeSpecifiers(work, self);
+	if (copied && changed) {
+		Ivar iv = class_getInstanceVariable([PSListController class], "_specifiers");
+		if (iv) object_setIvar(self, iv, work);
+	}
 	po2Organizing = NO;
-	if (!arranged) return specs;
-	self.specifiers = arranged;   // 写回实例变量，否则父类重载会覆盖
-	return arranged;
+	return work;
 }
 
 %hook PSUIPrefsListController
 
 -(NSMutableArray *) specifiers {
-	NSMutableArray *specs = %orig();
-	return PO2RunOrganize(self, specs);
-}
-
--(void) viewWillAppear:(BOOL)animated {
-	%orig;
-	[self reloadSpecifiers];
+	return PO2RunOrganize(self, %orig());
 }
 
 -(void) _setupiCloudSpecifier:(id)specifier {
