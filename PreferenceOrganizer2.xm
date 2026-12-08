@@ -140,6 +140,12 @@ static void JBScanEntries(void) {
 				if ([bundle isKindOfClass:[NSString class]] && ![bundle hasPrefix:@"com.apple"]) {
 					[bundles addObject:bundle];
 				}
+				// inline 页没有 bundle，只有 label/items，也记下来
+				id items = entry[@"items"];
+				if (![bundle isKindOfClass:[NSString class]] && [items isKindOfClass:[NSArray class]] && [items count]) {
+					id lbl = entry[@"label"];
+					if ([lbl isKindOfClass:[NSString class]] && [lbl length] > 1) [labels addObject:lbl];
+				}
 				id detail = entry[@"detail"];
 				if ([detail isKindOfClass:[NSString class]]) {
 					[classes addObject:detail];

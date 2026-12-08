@@ -74,21 +74,38 @@ static NSString *const JBSelfBundle = @"POPreferences";
 			if (![entry isKindOfClass:[NSDictionary class]]) continue;
 
 			NSString *bundle = entry[@"bundle"];
-			if (![bundle isKindOfClass:[NSString class]] || bundle.length == 0) continue;
-			if ([bundle isEqualToString:JBSelfBundle]) continue;
-			if ([bundle hasPrefix:@"com.apple"]) continue;
-			if ([seen containsObject:bundle]) continue;
-			[seen addObject:bundle];
+			if (![bundle isKindOfClass:[NSString class]]) bundle = nil;
+			NSString *detail = entry[@"detail"];
+			if (![detail isKindOfClass:[NSString class]]) detail = nil;
+			NSArray *items = entry[@"items"];
+			BOOL inlinePage = [items isKindOfClass:[NSArray class]] && items.count > 0;
+
+			// 常规入口要么有 bundle，要么有 detail/items（inline 页）
+			if (!bundle.length && !detail.length && !inlinePage) continue;
+			if (bundle && [bundle isEqualToString:JBSelfBundle]) continue;
+			if (bundle && [bundle hasPrefix:@"com.apple"]) continue;
 
 			NSString *label = entry[@"label"];
 			if (![label isKindOfClass:[NSString class]] || label.length == 0) label = bundle;
+			if (![label isKindOfClass:[NSString class]] || label.length == 0) label = [file stringByDeletingPathExtension];
+
+			NSString *sig = (bundle.length ? bundle : label);
+			if ([seen containsObject:sig]) continue;
+			[seen addObject:sig];
 
 			NSMutableDictionary *info = [NSMutableDictionary dictionary];
-			info[@"bundle"] = bundle;
 			info[@"label"] = label;
 			info[@"plistFile"] = file;
+			if (bundle.length) info[@"bundle"] = bundle;
 			for (NSString *key in @[ @"detail", @"icon", @"isController", @"cell", @"plist", @"bundles" ]) {
 				if (entry[key]) info[key] = entry[key];
+			}
+			if (inlinePage && !detail.length) {
+				// inline 页：让 PSListController 直接读这份 plist 里的 items
+				info[@"detail"] = @"PSListController";
+				info[@"plist"] = [dir stringByAppendingPathComponent:file];
+				info[@"isController"] = @(YES);
+				info[@"bundle"] = dir;   // 同目录下的 icon png 靠它找图
 			}
 			[list addObject:info];
 		}
@@ -195,6 +212,7 @@ static NSString *const JBSelfBundle = @"POPreferences";
 
 	Class c = NSClassFromString(detail);
 	if (c) return c;
+	if ([detail isEqualToString:@"PSListController"]) return [PSListController class];
 
 	NSString *bundle = info[@"bundle"];
 	NSString *path = [self jbBundlePathForName:bundle];
@@ -331,9 +349,16 @@ static NSString *const JBFavKey = @"JBFavorites";
 	                                                    detail:detail
 	                                                      cell:[PSTableCell cellTypeFromString:cellName]
 	                                                      edit:nil];
-	NSString *bundlePath = [self jbBundlePathForName:info[@"bundle"]];
-	[spec setProperty:(bundlePath ?: info[@"bundle"]) forKey:@"bundle"];
-	[spec setProperty:info[@"bundle"] forKey:@"jb_bundle"];
+	NSString *bundleRaw = info[@"bundle"];
+	NSString *bundlePath = nil;
+	if ([bundleRaw isKindOfClass:[NSString class]] && [bundleRaw containsString:@"/"]) {
+		NSFileManager *fm = [NSFileManager defaultManager];
+		if ([fm fileExistsAtPath:bundleRaw]) bundlePath = bundleRaw;
+	} else {
+		bundlePath = [self jbBundlePathForName:bundleRaw];
+	}
+	[spec setProperty:(bundlePath ?: bundleRaw) forKey:@"bundle"];
+	[spec setProperty:(bundleRaw ?: @"") forKey:@"jb_bundle"];
 	NSString *sig = [self jbSignatureForInfo:info];
 	if (sig) [spec setProperty:sig forKey:@"jb_id"];
 	if (info[@"icon"]) [spec setProperty:info[@"icon"] forKey:@"icon"];
