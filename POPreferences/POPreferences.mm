@@ -8,6 +8,7 @@
 #import <Preferences/PSSwitchTableCell.h>
 #import <UIKit/UIKit.h>
 #include <objc/runtime.h>
+#include <stdlib.h>
 
 static NSString *const JBDomain = @"com.jiboteng.prefsorganizer";
 static NSString *const JBOrderKey = @"JBOrder";
@@ -31,6 +32,20 @@ static NSString *const JBSelfBundle = @"POPreferences";
 	for (int i = 0; i < 2; i++) {
 		NSString *p = [dirs[i] stringByAppendingPathComponent:[bundle stringByAppendingString:@".bundle"]];
 		if ([fm fileExistsAtPath:p]) return p;
+	}
+	// 名字对不上时做模糊匹配（常见：entry 写 AppData，实际包叫 AppDataPrefs.bundle）
+	for (int i = 0; i < 2; i++) {
+		NSArray *items = [fm contentsOfDirectoryAtPath:dirs[i] error:nil];
+		NSString *best = nil;
+		for (NSString *item in items) {
+			if (![item.pathExtension isEqualToString:@"bundle"]) continue;
+			NSString *stem = [item stringByDeletingPathExtension];
+			if ([stem localizedCaseInsensitiveContainsString:bundle] ||
+			    [bundle localizedCaseInsensitiveContainsString:stem]) {
+				if (!best || stem.length < [[best stringByDeletingPathExtension] length]) best = item;
+			}
+		}
+		if (best) return [dirs[i] stringByAppendingPathComponent:best];
 	}
 	return nil;
 }
@@ -83,20 +98,46 @@ static NSString *const JBSelfBundle = @"POPreferences";
 	if (c) return c;
 
 	NSString *bundle = info[@"bundle"];
-	NSString *dirs[] = { PO2JBPath(@"/Library/PreferenceBundles"), @"/Library/PreferenceBundles" };
-	for (int i = 0; i < 2; i++) {
-		NSString *path = [dirs[i] stringByAppendingPathComponent:[bundle stringByAppendingString:@".bundle"]];
-		@try {
-			NSBundle *b = [NSBundle bundleWithPath:path];
-			if (b && [b load]) {
-				c = NSClassFromString(detail);
-				if (c) return c;
-			}
-		} @catch (NSException *e) {
-			NSLog(@"季伯归类: 加载 %@ 失败 %@", bundle, e);
+	NSString *path = [self jbBundlePathForName:bundle];
+	@try {
+		NSBundle *b = path ? [NSBundle bundleWithPath:path] : nil;
+		if (b && [b load]) {
+			c = NSClassFromString(detail);
+			if (c) return c;
+			// 没写 detail：在这只包里找 PSListController 子类
+			c = [self jbControllerClassInsideBundle:path];
+			if (c) return c;
 		}
+	} @catch (NSException *e) {
+		NSLog(@"季伯归类: 加载 %@ 失败 %@", bundle, e);
 	}
 	return Nil;
+}
+
+- (Class)jbControllerClassInsideBundle:(NSString *)bundlePath {
+	Class found = Nil;
+	int count = objc_getClassList(NULL, 0);
+	if (count <= 0) return Nil;
+	Class *list = (Class *)malloc(sizeof(Class) * count);
+	if (!list) return Nil;
+	count = objc_getClassList(list, count);
+	Class psList = objc_getClass("PSListController");
+	for (int i = 0; i < count; i++) {
+		Class c = list[i];
+		if (!c || c == psList) continue;
+		Class sup = class_getSuperclass(c);
+		BOOL isSub = NO;
+		for (int d = 0; sup && d < 12; d++, sup = class_getSuperclass(sup)) {
+			if (psList && sup == psList) { isSub = YES; break; }
+		}
+		if (!isSub) continue;
+		const char *img = class_getImageName(c);
+		if (!img || !bundlePath) continue;
+		NSString *p = [NSString stringWithUTF8String:img];
+		if (p && [p hasPrefix:bundlePath]) { found = c; break; }
+	}
+	free(list);
+	return found;
 }
 
 #pragma mark - 排序持久化
@@ -205,7 +246,77 @@ static NSString *const JBSelfBundle = @"POPreferences";
 	[reset setProperty:@(YES) forKey:@"enabled"];
 	[all addObject:reset];
 
+	// 根页清理：有些插件自己往根页塞行、不登记入口，规则抓不到，这里手动点掉
+	NSArray *rootNames = [self jbRootVisibleNames];
+	if (rootNames.count) {
+		PSSpecifier *g = [PSSpecifier groupSpecifierWithName:@"根页清理（点一下切换）"];
+		[g setProperty:@"下面列出设置根页里还显示着的条目，点一下即隐藏、再点恢复。返回设置后下拉刷新一次生效。"
+		      forKey:@"footerText"];
+		[all addObject:g];
+
+		NSArray *hidden = [self jbHiddenLabels];
+		for (NSString *n in rootNames) {
+			BOOL isHidden = [hidden containsObject:n];
+			PSSpecifier *row = [PSSpecifier preferenceSpecifierNamed:([NSString stringWithFormat:@"%@ %@", isHidden ? @"✓" : @"○", n])
+			                                                    target:self
+			                                                       set:NULL
+			                                                       get:NULL
+			                                                    detail:nil
+			                                                      cell:PSButtonCell
+			                                                      edit:nil];
+			[row setProperty:@"jbToggleHideRow" forKey:@"jb_action"];
+			[row setProperty:n forKey:@"jb_actionArg"];
+			[row setProperty:@(YES) forKey:@"enabled"];
+			[all addObject:row];
+		}
+	}
+
 	return all;
+}
+
+#pragma mark - 根页显示项（手动隐藏）
+
+- (NSArray *)jbHiddenLabels {
+	NSArray *a = [[self jbDefaults] arrayForKey:@"JBHiddenLabels"];
+	return [a isKindOfClass:[NSArray class]] ? a : @[];
+}
+
+- (void)jbSetHidden:(BOOL)hidden forLabel:(NSString *)label {
+	if (![label isKindOfClass:[NSString class]] || label.length == 0) return;
+	NSMutableArray *a = [NSMutableArray arrayWithArray:[self jbHiddenLabels]];
+	if (hidden) {
+		if (![a containsObject:label]) [a addObject:label];
+	} else {
+		[a removeObject:label];
+	}
+	[[self jbDefaults] setObject:a forKey:@"JBHiddenLabels"];
+	[[self jbDefaults] synchronize];
+}
+
+// 从设置根页（本页的父控制器）抓出仍然显示着的条目名
+- (NSArray *)jbRootVisibleNames {
+	NSMutableArray *names = [NSMutableArray array];
+	PSListController *root = nil;
+	@try {
+		id first = [self.navigationController.viewControllers firstObject];
+		if ([first isKindOfClass:[PSListController class]]) root = first;
+	} @catch (NSException *e) {}
+	if (!root) return names;
+
+	NSArray *specs = nil;
+	@try { specs = [root specifiers]; } @catch (NSException *e) { return names; }
+	for (PSSpecifier *s in specs) {
+		if (![s isKindOfClass:[PSSpecifier class]]) continue;
+		BOOL isGroup = NO;
+		@try { isGroup = ([s cellType] == PSGroupCell); } @catch (NSException *e) {}
+		if (isGroup) continue;
+		NSString *n = nil;
+		@try { n = [s name]; } @catch (NSException *e) {}
+		if (![n isKindOfClass:[NSString class]] || n.length == 0) continue;
+		if ([n isEqualToString:@"季伯归类"]) continue;
+		if (![names containsObject:n]) [names addObject:n];
+	}
+	return names;
 }
 
 - (NSArray *)specifiers {
@@ -325,6 +436,13 @@ static NSString *const JBSelfBundle = @"POPreferences";
 	[self jbSaveOrder];
 }
 
+- (void)jbToggleHideRow:(NSString *)label {
+	BOOL isHidden = [[self jbHiddenLabels] containsObject:label];
+	[self jbSetHidden:!isHidden forLabel:label];
+	_specifiers = [self jbBuildSpecifiers];
+	[self reloadSpecifiers];
+}
+
 #pragma mark - 选择行
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
@@ -336,8 +454,13 @@ static NSString *const JBSelfBundle = @"POPreferences";
 	NSString *jbAction = [spec propertyForKey:@"jb_action"];
 	if (jbAction.length) {
 		[tableView deselectRowAtIndexPath:indexPath animated:YES];
+		NSString *arg = [spec propertyForKey:@"jb_actionArg"];
 		@try {
-			[self performSelector:NSSelectorFromString(jbAction) withObject:nil];
+			if (arg) {
+				[self performSelector:NSSelectorFromString(jbAction) withObject:arg];
+			} else {
+				[self performSelector:NSSelectorFromString(jbAction) withObject:nil];
+			}
 		} @catch (NSException *e) {
 			NSLog(@"季伯归类: action %@ 失败 %@", jbAction, e);
 		}

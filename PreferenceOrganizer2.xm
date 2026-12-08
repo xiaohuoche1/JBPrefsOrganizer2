@@ -22,6 +22,32 @@ static NSTimeInterval JBScanStamp = 0;
 static BOOL JBRootPassDone = NO;
 static PSSpecifier *JBKeptSelfSpec = nil;   // 只保留这一个「季伯归类」入口
 
+// 用户在「季伯归类」页里手动标记要隐藏的根页条目（有些插件不登记入口、纯运行时塞行，
+// 规则猜不出来，就交给用户点一下记下来）
+static NSMutableSet *JBHiddenLabels = nil;
+static NSTimeInterval JBHiddenStamp = 0;
+
+static void JBRefreshHiddenLabels(void) {
+	NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
+	if (JBHiddenLabels && now - JBHiddenStamp < 1.0) return;
+	JBHiddenStamp = now;
+
+	NSMutableSet *set = [[NSMutableSet alloc] init];
+	@try {
+		NSUserDefaults *d = [[NSUserDefaults alloc] initWithSuiteName:@"com.jiboteng.prefsorganizer"];
+		NSArray *a = [d arrayForKey:@"JBHiddenLabels"];
+		if ([a isKindOfClass:[NSArray class]]) {
+			for (id o in a) {
+				if ([o isKindOfClass:[NSString class]] && [o length]) [set addObject:o];
+			}
+		}
+		[d release];
+	} @catch (NSException *e) {}
+	NSMutableSet *old = JBHiddenLabels;
+	JBHiddenLabels = set;
+	[old release];
+}
+
 static NSArray *JBDirs(void) {
 	static NSArray *dirs = nil;
 	if (!dirs) {
@@ -193,6 +219,15 @@ static BOOL JBIsThirdPartyTweakRow(PSSpecifier *spec) {
 		return NO;
 	}
 	if (JBIsGroupRow(spec)) return NO;
+
+	// 手动清单优先
+	JBRefreshHiddenLabels();
+	NSString *manualName = nil;
+	@try { manualName = [spec name]; } @catch (NSException *e) {}
+	if ([manualName isKindOfClass:[NSString class]] && JBHiddenLabels) {
+		NSString *t = [manualName stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+		if ([JBHiddenLabels containsObject:t] || [JBHiddenLabels containsObject:manualName]) return YES;
+	}
 
 	NSString *detail = JBDetailName(spec);
 	if (detail && JBTweakDetailNames && [JBTweakDetailNames containsObject:detail]) return YES;
