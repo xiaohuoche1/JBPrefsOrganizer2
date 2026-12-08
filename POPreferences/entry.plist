@@ -3,7 +3,7 @@
 		bundle = POPreferences;
 		cell = PSLinkCell;
 		detail = JBTweakFolderController;
-		icon = "PreferenceOrganizer2.png";
+		icon = "icon.png";
 		isController = 1;
 		label = "季伯归类";
 	};

@@ -104,7 +104,7 @@ static PSSpecifier *JBMakeSelfCell(void) {
 		                                                      cell:PSLinkCell
 		                                                      edit:nil];
 		[spec setProperty:@"POPreferences" forKey:@"bundle"];
-		[spec setProperty:@"PreferenceOrganizer2.png" forKey:@"icon"];
+		[spec setProperty:@"icon.png" forKey:@"icon"];
 		[spec setProperty:@(YES) forKey:@"isController"];
 		return spec;
 	} @catch (NSException *e) {
