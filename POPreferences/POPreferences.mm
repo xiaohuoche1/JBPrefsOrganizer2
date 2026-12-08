@@ -607,6 +607,18 @@ static NSString *const JBFavKey = @"JBFavorites";
 }
 
 static const NSInteger JBHideButtonTagBase = 9100;
+static const NSInteger JBStarButtonTagBase = 9200;
+
+- (void)jbStarTap:(UIButton *)btn {
+	NSString *sig = btn.accessibilityIdentifier;
+	if (![sig isKindOfClass:[NSString class]] || !sig.length) return;
+	BOOL hidden = [[self jbFavorites] containsObject:sig];
+	[self jbToggleFavoriteForSignature:sig];
+	AudioServicesPlaySystemSound(1519);
+	(void)hidden;
+	_specifiers = [self jbBuildSpecifiers];
+	[self reloadSpecifiers];
+}
 
 - (void)jbHideTap:(UIButton *)btn {
 	NSInteger idx = btn.tag - JBHideButtonTagBase;
@@ -624,24 +636,55 @@ static const NSInteger JBHideButtonTagBase = 9100;
 
 	@try {
 		PSSpecifier *spec = [self jbSpecifierForIndexPath:indexPath inTable:tableView];
-		NSNumber *idx = [spec propertyForKey:@"jb_hide_index"];
-		if (![idx isKindOfClass:[NSNumber class]]) return;
 
-		NSInteger want = JBHideButtonTagBase + [idx integerValue];
-		UIButton *found = nil;
+		// 1) 根页清理行：整行盖一个透明按钮接管点击
+		NSNumber *idx = [spec propertyForKey:@"jb_hide_index"];
+		UIButton *mask = nil;
 		for (UIView *v in cell.contentView.subviews) {
-			if ([v isKindOfClass:[UIButton class]] && v.tag >= JBHideButtonTagBase) { found = (UIButton *)v; break; }
+			if ([v isKindOfClass:[UIButton class]] && v.tag >= JBHideButtonTagBase && v.tag < JBStarButtonTagBase) { mask = (UIButton *)v; break; }
 		}
-		if (!found) {
-			UIButton *b = [[UIButton alloc] initWithFrame:cell.contentView.bounds];
-			b.backgroundColor = [UIColor clearColor];
-			b.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-			[b addTarget:self action:@selector(jbHideTap:) forControlEvents:UIControlEventTouchUpInside];
-			[cell.contentView addSubview:b];
-			found = b;
+		if ([idx isKindOfClass:[NSNumber class]]) {
+			if (!mask) {
+				mask = [UIButton buttonWithType:UIButtonTypeCustom];
+				mask.backgroundColor = [UIColor clearColor];
+				[mask addTarget:self action:@selector(jbHideTap:) forControlEvents:UIControlEventTouchUpInside];
+				[cell.contentView addSubview:mask];
+			}
+			mask.hidden = NO;
+			mask.tag = JBHideButtonTagBase + [idx integerValue];
+			mask.frame = cell.contentView.bounds;
+			mask.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+		} else {
+			mask.hidden = YES;
 		}
-		found.tag = want;
-		found.frame = cell.contentView.bounds;
+
+		// 2) 插件行：右侧常驻星标，点它置顶/取消
+		NSString *sig = [spec propertyForKey:@"jb_id"];
+		UIButton *star = nil;
+		for (UIView *v in cell.contentView.subviews) {
+			if ([v isKindOfClass:[UIButton class]] && v.tag >= JBStarButtonTagBase) { star = (UIButton *)v; break; }
+		}
+		if (![sig isKindOfClass:[NSString class]] || !sig.length || tableView.isEditing) {
+			star.hidden = YES;
+		} else {
+			if (!star) {
+				star = [UIButton buttonWithType:UIButtonTypeCustom];
+				star.tag = JBStarButtonTagBase;
+				star.titleLabel.font = [UIFont systemFontOfSize:22];
+				[star addTarget:self action:@selector(jbStarTap:) forControlEvents:UIControlEventTouchUpInside];
+				[cell.contentView addSubview:star];
+			}
+			BOOL fav = [[self jbFavorites] containsObject:sig];
+			star.hidden = NO;
+			star.accessibilityIdentifier = sig;
+			[star setTitle:(fav ? @"★" : @"☆") forState:UIControlStateNormal];
+			[star setTitleColor:(fav ? [UIColor systemOrangeColor] : [UIColor secondaryLabelColor])
+			            forState:UIControlStateNormal];
+			CGFloat w = 34.0f;
+			star.frame = CGRectMake(cell.contentView.bounds.size.width - w - 34.0f, 0, w,
+			                        cell.contentView.bounds.size.height);
+			star.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleHeight;
+		}
 	} @catch (NSException *e) {}
 }
 
