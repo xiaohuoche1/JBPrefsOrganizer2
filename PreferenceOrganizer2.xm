@@ -27,6 +27,9 @@ static PSSpecifier *JBKeptSelfSpec = nil;   // 只保留这一个「季伯归类
 static NSMutableSet *JBHiddenLabels = nil;
 static NSTimeInterval JBHiddenStamp = 0;
 
+static NSString *JBStringProperty(PSSpecifier *spec, NSString *key);
+static NSString *JBDetailName(PSSpecifier *spec);
+
 static NSMutableArray *JBSeenNames = nil;
 static NSMutableDictionary *JBSeenRows = nil;   // 名字 -> {detail, bundle}
 static BOOL JBRowsDirty = NO;
