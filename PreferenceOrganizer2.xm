@@ -113,6 +113,133 @@ static PSSpecifier *JBMakeSelfCell(void) {
 	}
 }
 
+// ---------------------------------------------------------------------------
+// 根页“视觉收纳”：不动 specifier 数组，只把第三方插件那几行高度压成 0。
+// 数组长度、节数、行号全部保持不变，异步生成器做批量更新时不会撞到 UIKit 的
+// invalid batch updates 校验（这是 1.1.x 崩机的直接原因）。
+// ---------------------------------------------------------------------------
+
+static BOOL JBIsRootController(id object) {
+	Class rootClass = objc_getClass("PSUIPrefsListController");
+	return rootClass ? [object isKindOfClass:rootClass] : NO;
+}
+
+static BOOL JBIsGroupRow(PSSpecifier *spec) {
+	BOOL isGroup = NO;
+	@try {
+		if ([spec respondsToSelector:@selector(cellType)]) {
+			isGroup = ([spec cellType] == PSGroupCell);
+		}
+	} @catch (NSException *e) {}
+	return isGroup;
+}
+
+static PSSpecifier *JBSpecifierAtIndexPath(id controller, NSIndexPath *indexPath) {
+	NSArray *specs = nil;
+	@try { specs = [controller specifiers]; } @catch (NSException *e) { return nil; }
+	if (![specs isKindOfClass:[NSArray class]]) return nil;
+
+	NSInteger section = -1, row = 0;
+	for (PSSpecifier *spec in specs) {
+		if (![spec isKindOfClass:[PSSpecifier class]]) continue;
+		if (JBIsGroupRow(spec)) {
+			section++;
+			row = 0;
+			continue;
+		}
+		if (section == (NSInteger)indexPath.section && row == (NSInteger)indexPath.row) return spec;
+		row++;
+	}
+	return nil;
+}
+
+static BOOL JBIsOursSpecifier(PSSpecifier *spec) {
+	NSString *detail = JBDetailName(spec);
+	if (detail && [detail isEqualToString:@"JBTweakFolderController"]) return YES;
+
+	NSString *bundle = JBStringProperty(spec, @"bundle");
+	if (bundle) {
+		if ([bundle isEqualToString:@"POPreferences"]) return YES;
+		if ([bundle containsString:@"POPreferences.bundle"]) return YES;
+	}
+	return NO;
+}
+
+static BOOL JBIsThirdPartyTweakRow(PSSpecifier *spec) {
+	if (!spec) return NO;
+	if (JBIsOursSpecifier(spec)) return NO;
+	if (JBIsGroupRow(spec)) return NO;
+
+	NSString *detail = JBDetailName(spec);
+	if (detail && JBTweakDetailNames && [JBTweakDetailNames containsObject:detail]) return YES;
+
+	NSString *bundle = JBStringProperty(spec, @"bundle");
+	if (bundle && JBTweakBundleNames) {
+		if ([JBTweakBundleNames containsObject:bundle]) return YES;
+		NSString *name = [[bundle lastPathComponent] stringByDeletingPathExtension];
+		if (name && [JBTweakBundleNames containsObject:name]) return YES;
+	}
+	return NO;
+}
+
+// 保存一份 PSListController 原来的实现；万一它本身没实现（返回 NULL），我们给个默认值
+static CGFloat (*JBOrigHeight)(id, SEL, UITableView *, NSIndexPath *) = NULL;
+
+static CGFloat JBHeightHook(id self, SEL _cmd, UITableView *tableView, NSIndexPath *indexPath) {
+	@try {
+		if (JBIsRootController(self)) {
+			PSSpecifier *spec = JBSpecifierAtIndexPath(self, indexPath);
+			if (spec && JBIsThirdPartyTweakRow(spec)) return 0.0f;
+		}
+	} @catch (NSException *e) {}
+
+	if (JBOrigHeight) return JBOrigHeight(self, _cmd, tableView, indexPath);
+	return tableView ? tableView.rowHeight : 44.0f;
+}
+
+static void (*JBOrigWillDisplay)(id, SEL, UITableView *, UITableViewCell *, NSIndexPath *) = NULL;
+
+static void JBWillDisplayHook(id self, SEL _cmd, UITableView *tableView, UITableViewCell *cell, NSIndexPath *indexPath) {
+	if (JBOrigWillDisplay) JBOrigWillDisplay(self, _cmd, tableView, cell, indexPath);
+
+	@try {
+		if (JBIsRootController(self)) {
+			PSSpecifier *spec = JBSpecifierAtIndexPath(self, indexPath);
+			BOOL hide = (spec && JBIsThirdPartyTweakRow(spec));
+			cell.hidden = hide;
+			cell.alpha = hide ? 0.0f : 1.0f;
+		}
+	} @catch (NSException *e) {}
+}
+
+static BOOL (*JBOrigHighlight)(id, SEL, UITableView *, NSIndexPath *) = NULL;
+
+static BOOL JBShouldHighlightHook(id self, SEL _cmd, UITableView *tableView, NSIndexPath *indexPath) {
+	@try {
+		if (JBIsRootController(self)) {
+			PSSpecifier *spec = JBSpecifierAtIndexPath(self, indexPath);
+			if (spec && JBIsThirdPartyTweakRow(spec)) return NO;
+		}
+	} @catch (NSException *e) {}
+
+	if (JBOrigHighlight) return JBOrigHighlight(self, _cmd, tableView, indexPath);
+	return YES;
+}
+
+// 手工挂方法：方法存在就换实现并留 orig，不存在就 addMethod（orig 记 NULL，由我们兜默认值）
+static void JBHookMethod(Class cls, SEL sel, IMP replacement, IMP *origOut, const char *types) {
+	if (!cls || !sel) return;
+	if (origOut) *origOut = NULL;
+
+	Method existing = class_getInstanceMethod(cls, sel);
+	if (existing) {
+		IMP old = method_setImplementation(existing, replacement);
+		if (origOut) *origOut = old;
+		return;
+	}
+	class_addMethod(cls, sel, replacement, types);
+}
+
 %hook PSUIPrefsListController
 
 - (id)specifiers {
@@ -193,4 +320,25 @@ static PSSpecifier *JBMakeSelfCell(void) {
 
 %ctor {
 	%init();
+
+	@autoreleasepool {
+		Class ps = objc_getClass("PSListController");
+		if (ps) {
+			JBHookMethod(ps,
+			             @selector(tableView:heightForRowAtIndexPath:),
+			             (IMP)JBHeightHook,
+			             (IMP *)&JBOrigHeight,
+			             "d@:@@");
+			JBHookMethod(ps,
+			             @selector(tableView:willDisplayCell:forRowAtIndexPath:),
+			             (IMP)JBWillDisplayHook,
+			             (IMP *)&JBOrigWillDisplay,
+			             "v@:@@@");
+			JBHookMethod(ps,
+			             @selector(tableView:shouldHighlightRowAtIndexPath:),
+			             (IMP)JBShouldHighlightHook,
+			             (IMP *)&JBOrigHighlight,
+			             "B@:@@");
+		}
+	}
 }

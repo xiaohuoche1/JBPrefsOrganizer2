@@ -23,6 +23,18 @@ static NSString *const JBSelfBundle = @"POPreferences";
 
 #pragma mark - 扫描
 
+// 插件设置包的真实路径：图标要靠它来定位，只写 bundle 名框架找不到图
+- (NSString *)jbBundlePathForName:(NSString *)bundle {
+	if (![bundle isKindOfClass:[NSString class]] || bundle.length == 0) return nil;
+	NSString *dirs[] = { PO2JBPath(@"/Library/PreferenceBundles"), @"/Library/PreferenceBundles" };
+	NSFileManager *fm = [NSFileManager defaultManager];
+	for (int i = 0; i < 2; i++) {
+		NSString *p = [dirs[i] stringByAppendingPathComponent:[bundle stringByAppendingString:@".bundle"]];
+		if ([fm fileExistsAtPath:p]) return p;
+	}
+	return nil;
+}
+
 // 扫描 PreferenceLoader 的入口清单，返回所有第三方插件的 entry 字典
 - (NSMutableArray *)jbScanEntries {
 	NSMutableArray *list = [NSMutableArray array];
@@ -126,7 +138,8 @@ static NSString *const JBSelfBundle = @"POPreferences";
 	                                                    detail:detail
 	                                                      cell:[PSTableCell cellTypeFromString:cellName]
 	                                                      edit:nil];
-	[spec setProperty:info[@"bundle"] forKey:@"bundle"];
+	NSString *bundlePath = [self jbBundlePathForName:info[@"bundle"]];
+	[spec setProperty:(bundlePath ?: info[@"bundle"]) forKey:@"bundle"];
 	[spec setProperty:info[@"bundle"] forKey:@"jb_bundle"];
 	if (info[@"icon"]) [spec setProperty:info[@"icon"] forKey:@"icon"];
 	if (info[@"isController"]) [spec setProperty:info[@"isController"] forKey:@"isController"];
