@@ -3,10 +3,10 @@
 "ENABLE" = "显示区段";
 "NAME" = "区段自订名称";
 
-"APPLE_APPS" = "系统设置";
+"APPLE_APPS" = "系统应用";
 "SOCIAL_APPS" = "社交网络";
-"TWEAKS" = "插件设置";
-"APP_STORE_APPS" = "App Store 应用";
+"TWEAKS" = "插件";
+"APP_STORE_APPS" = "应用";
 
 "DEBUG_DETAIL" = "将调试信息存储到 /var/tmp/net.angelxwind.preferenceorganizer2.log.";
 "DEBUG" = "调试信息";
