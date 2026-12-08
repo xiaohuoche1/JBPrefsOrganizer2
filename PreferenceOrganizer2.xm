@@ -151,82 +151,28 @@ static BOOL PO2OrganizeSpecifiers(NSMutableArray *specs, PSListController *root)
 	if (!specs.count) return NO;
 
 	NSMutableArray *tweaks = [NSMutableArray array];
-	NSMutableArray *apps = [NSMutableArray array];
-	NSMutableArray *system = [NSMutableArray array];
 	NSMutableArray *toRemove = [NSMutableArray array];
 
-	for (PSSpecifier *s in [specs copy]) {
-		if ([s propertyForKey:@"po2Marker"]) {          // 上一轮插进去的分组头与入口
-			[toRemove addObject:s];
-			continue;
-		}
-		if (PO2IsGroup(s)) continue;
-		NSString *category = PO2CategoryForSpecifier(s);
-
-		// 1.0.6：Apple 自带项全部原地保留。它们有 VPN/蓝牙/iCloud 等动态生成器，
-		// 搬走会触发 UIKit 批量更新错位（前几版崩溃都在这里）。
-		if ([category isEqualToString:@"system"]) category = nil;
-
-		// 连接组（WIFI / BLUETOOTH / CELLULAR / AIRPLANE_MODE…）的 identifier 是全大写，
-		// 系统会在蓝牙/网络状态变化时回调这些 specifier，搬去二级页会 SIGSEGV，原地保留。
-		id rawIdent = [s propertyForKey:@"identifier"];
-		if ([category isEqualToString:@"system"] && [rawIdent isKindOfClass:[NSString class]]) {
-			NSString *ident = rawIdent;
-			NSCharacterSet *lower = [NSCharacterSet lowercaseLetterCharacterSet];
-			if (ident.length && [ident rangeOfCharacterFromSet:lower].location == NSNotFound) {
-				category = nil;
-			}
-		}
-		if (!category) continue;
-		if ([category isEqualToString:@"tweak"])       [tweaks addObject:s];
-		else if ([category isEqualToString:@"app"])    [apps addObject:s];
-		else if ([category isEqualToString:@"system"]) [system addObject:s];
-		[toRemove addObject:s];
+	for (PSSpecifier *sp in [specs copy]) {
+		if ([sp propertyForKey:@"po2Marker"]) { [toRemove addObject:sp]; continue; }
+		if (PO2IsGroup(sp)) continue;
+		if (![PO2CategoryForSpecifier(sp) isEqualToString:@"tweak"]) continue;
+		[tweaks addObject:sp];
+		[toRemove addObject:sp];
 	}
 
-	if (!toRemove.count) return NO;
-
+	if (!toRemove.count && !tweaks.count) return NO;
 	[specs removeObjectsInArray:toRemove];
-
-	// 清掉被搬空的分组头
-	NSMutableArray *emptyGroups = [NSMutableArray array];
-	for (NSUInteger i = 0; i < specs.count; i++) {
-		if (!PO2IsGroup(specs[i])) continue;
-		BOOL empty = (i + 1 >= specs.count) || PO2IsGroup(specs[i + 1]);
-		if (empty) [emptyGroups addObject:specs[i]];
-	}
-	if (emptyGroups.count) [specs removeObjectsInArray:emptyGroups];
-
 	TweakSpecifiers = tweaks;
-	AppStoreAppSpecifiers = apps;
-	AppleAppSpecifiers = system;
 
-	if (!tweaks.count && !apps.count && !system.count) return NO;
+	if (!tweaks.count) return toRemove.count > 0;
 
-	NSString *iconsDir = PO2JBPath(@"/Library/PreferenceBundles/POPreferences.bundle");
-	NSMutableArray *entries = [NSMutableArray array];
-	PSSpecifier *group = [PSSpecifier groupSpecifierWithName:@""];
-	[group setProperty:@YES forKey:@"po2Marker"];
-	[entries addObject:group];
-
-	if (shouldShowTweaks && tweaks.count) {
-		NSString *label = [NSString stringWithFormat:@"%@（%lu）", tweaksLabel, (unsigned long)tweaks.count];
-		[entries addObject:PO2LinkSpecifier(label, @"tweak", [TweakSpecifiersController class],
-		                                    [iconsDir stringByAppendingPathComponent:@"Tweaks.png"], root)];
-	}
-	if (shouldShowAppStoreApps && apps.count) {
-		NSString *label = [NSString stringWithFormat:@"%@（%lu）", appStoreAppsLabel, (unsigned long)apps.count];
-		[entries addObject:PO2LinkSpecifier(label, @"app", [AppStoreAppSpecifiersController class], nil, root)];
-	}
-	if (shouldShowAppleApps && system.count) {
-		NSString *label = [NSString stringWithFormat:@"%@（%lu）", appleAppsLabel, (unsigned long)system.count];
-		[entries addObject:PO2LinkSpecifier(label, @"system", [AppleAppSpecifiersController class], nil, root)];
-	}
-
-	// 分组头写进计数，兼做“引擎已加载”的可见标记
-	[group setName:[NSString stringWithFormat:@"季伯归类 · 插件 %lu / 应用 %lu", (unsigned long)tweaks.count, (unsigned long)apps.count]];
-	NSIndexSet *set = [NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, entries.count)];
-	[specs insertObjects:entries atIndexes:set];
+	// 只插一条 PSLinkCell，不新建 PSGroupCell：
+	// 根页是 grouped 表，一个 group 就是一节，凭空多一节会让 Apple 的
+	// vpn/蓝牙生成器在 endUpdates 时抛 "invalid number of sections"（1.0.5/1.0.6 崩因）。
+	PSSpecifier *link = PO2LinkSpecifier([NSString stringWithFormat:@"插件（%lu）", (unsigned long)tweaks.count],
+	                                     @"tweak", [TweakSpecifiersController class], nil, root);
+	[specs insertObject:link atIndex:0];
 	return YES;
 }
 
@@ -347,6 +293,12 @@ static void PO2OrganizeRoot(PSListController *self) {
 -(void) vpnSpecifierGeneratorDidUpdate:(id)generator {
 	if (![self specifierForID:@"VPN"]) return;
 	%orig;
+}
+
+// 把 Apple 自己的「带动画批量替换」降级成非动画刷新，
+// 避免它按旧行数/旧节数做 begin/endUpdates 时和我们改过的表对不上。
+-(void) replaceContiguousSpecifiers:(NSArray *)specifiers withSpecifiers:(NSArray *)replacement animated:(BOOL)animated {
+	%orig(specifiers, replacement, NO);
 }
 
 %end

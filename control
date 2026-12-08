@@ -9,4 +9,4 @@ Section: Tweaks
 Depends: mobilesubstrate | ellekit, preferenceloader, firmware (>= 15.0)
 Conflicts: net.angelxwind.preferenceorganizer2, com.kulinichx.preferenceorganizer2rh, com.phillipt.noappsettings, jp.r-plus.cloaky, me.qusic.preferenceorganizer, com.sull.preferenceorganizer, com.sull.preferenceorganizer2, com.sull.preferenceorganizer7
 Replaces: net.angelxwind.preferenceorganizer2
-Version: 1.0.7-test
+Version: 1.0.8-test
