@@ -356,7 +356,7 @@ static NSString *const JBFavKey = @"JBFavorites";
 	[all addObjectsFromArray:_entrySpecs];
 
 	PSSpecifier *footer = [PSSpecifier groupSpecifierWithName:nil];
-	[footer setProperty:[NSString stringWithFormat:"共 %lu 个插件 · 长按某行可置顶、再长按取消；点右上角「排序」可拖动调整顺序。",
+	[footer setProperty:[NSString stringWithFormat:@"共 %lu 个插件 · 长按某行可置顶、再长按取消；点右上角「排序」可拖动调整顺序。",
 	                     (unsigned long)_entrySpecs.count]
 	             forKey:@"footerText"];
 	[all addObject:footer];
