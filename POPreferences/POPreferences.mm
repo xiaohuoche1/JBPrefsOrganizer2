@@ -7,6 +7,7 @@
 #import <Preferences/PSTableCell.h>
 #import <Preferences/PSSwitchTableCell.h>
 #import <UIKit/UIKit.h>
+#import <AudioToolbox/AudioToolbox.h>
 #include <objc/runtime.h>
 #include <stdlib.h>
 
@@ -19,6 +20,8 @@ static NSString *const JBSelfBundle = @"POPreferences";
 	NSMutableArray *_entrySpecs;   // 当前顺序下的条目 specifier（不含分组行/按钮行）
 	NSMutableArray *_entryDicts;   // 与 _entrySpecs 一一对应的原始 entry 信息
 	NSMutableArray *_cleanupLabels; // 根页清理行的条目名（按行序）
+	NSMutableArray *_favSpecs;      // 置顶收藏的 specifier
+	NSInteger _entrySection;        // 全部插件所在的段号
 }
 - (Class)jbControllerClassInsideBundle:(NSString *)bundlePath;
 - (NSString *)jbBundlePathForName:(NSString *)bundle;
@@ -216,6 +219,31 @@ static NSString *const JBSelfBundle = @"POPreferences";
 
 #pragma mark - 排序持久化
 
+static NSString *const JBFavKey = @"JBFavorites";
+
+- (NSString *)jbSignatureForInfo:(NSDictionary *)info {
+	NSString *b = info[@"bundle"];
+	if ([b isKindOfClass:[NSString class]] && b.length) return b;
+	NSString *d = info[@"detail"];
+	if ([d isKindOfClass:[NSString class]] && d.length) return d;
+	NSString *l = info[@"label"];
+	return [l isKindOfClass:[NSString class]] ? l : nil;
+}
+
+- (NSArray *)jbFavorites {
+	NSArray *a = [[self jbDefaults] arrayForKey:JBFavKey];
+	return [a isKindOfClass:[NSArray class]] ? a : @[];
+}
+
+- (void)jbToggleFavoriteForSignature:(NSString *)sig {
+	if (![sig isKindOfClass:[NSString class]] || !sig.length) return;
+	NSMutableArray *a = [NSMutableArray arrayWithArray:[self jbFavorites]];
+	if ([a containsObject:sig]) [a removeObject:sig];
+	else [a insertObject:sig atIndex:0];
+	[[self jbDefaults] setObject:a forKey:JBFavKey];
+	[[self jbDefaults] synchronize];
+}
+
 - (NSUserDefaults *)jbDefaults {
 	static NSUserDefaults *d = nil;
 	if (!d) d = [[NSUserDefaults alloc] initWithSuiteName:JBDomain];
@@ -256,6 +284,8 @@ static NSString *const JBSelfBundle = @"POPreferences";
 	NSString *bundlePath = [self jbBundlePathForName:info[@"bundle"]];
 	[spec setProperty:(bundlePath ?: info[@"bundle"]) forKey:@"bundle"];
 	[spec setProperty:info[@"bundle"] forKey:@"jb_bundle"];
+	NSString *sig = [self jbSignatureForInfo:info];
+	if (sig) [spec setProperty:sig forKey:@"jb_id"];
 	if (info[@"icon"]) [spec setProperty:info[@"icon"] forKey:@"icon"];
 	if (info[@"isController"]) [spec setProperty:info[@"isController"] forKey:@"isController"];
 	if (info[@"plist"]) [spec setProperty:info[@"plist"] forKey:@"plist"];
@@ -293,10 +323,40 @@ static NSString *const JBSelfBundle = @"POPreferences";
 	}
 
 	NSMutableArray *all = [NSMutableArray array];
+
+	// 置顶收藏：按收藏顺序复制一份到最上面（点的还是同一个设置页）
+	NSArray *favs = [self jbFavorites];
+	_favSpecs = [NSMutableArray array];
+	if (favs.count) {
+		PSSpecifier *favGroup = [PSSpecifier groupSpecifierWithName:@"置顶收藏"];
+		[favGroup setProperty:@"长按任意插件行可加入/移出置顶；这里只放你常用的几个。"
+		            forKey:@"footerText"];
+		[all addObject:favGroup];
+
+		for (NSString *sig in favs) {
+			NSDictionary *hit = nil;
+			for (NSDictionary *info in _entryDicts) {
+				if ([[self jbSignatureForInfo:info] isEqualToString:sig]) { hit = info; break; }
+			}
+			if (!hit) continue;
+			PSSpecifier *fs = [self jbSpecifierForEntry:hit];
+			if (!fs) continue;
+			[fs setProperty:@(YES) forKey:@"jb_fav"];
+			[_favSpecs addObject:fs];
+		}
+		[all addObjectsFromArray:_favSpecs];
+
+		PSSpecifier *allGroup = [PSSpecifier groupSpecifierWithName:@"全部插件"];
+		[all addObject:allGroup];
+		_entrySection = 1;
+	} else {
+		_entrySection = 0;
+	}
+
 	[all addObjectsFromArray:_entrySpecs];
 
 	PSSpecifier *footer = [PSSpecifier groupSpecifierWithName:nil];
-	[footer setProperty:[NSString stringWithFormat:@"共 %lu 个插件 · 点右上角「排序」或按住右侧手柄拖动，位置会自动保存。",
+	[footer setProperty:[NSString stringWithFormat:"共 %lu 个插件 · 长按某行可置顶、再长按取消；点右上角「排序」可拖动调整顺序。",
 	                     (unsigned long)_entrySpecs.count]
 	             forKey:@"footerText"];
 	[all addObject:footer];
@@ -401,12 +461,49 @@ static NSString *const JBSelfBundle = @"POPreferences";
 	}
 	_specifiers = [self jbBuildSpecifiers];
 	[self reloadSpecifiers];
+	[self jbInstallLongPress];
 }
 
 - (void)viewWillDisappear:(BOOL)animated {
 	[super viewWillDisappear:animated];
 	[self setEditing:NO animated:NO];
 	self.navigationItem.rightBarButtonItem.title = @"排序";
+}
+
+#pragma mark - 长按置顶
+
+- (void)jbLongPress:(UILongPressGestureRecognizer *)gr {
+	if (gr.state != UIGestureRecognizerStateBegan) return;
+	UITableView *t = [self jbTable];
+	if (!t) return;
+	CGPoint p = [gr locationInView:t];
+	NSIndexPath *ip = [t indexPathForRowAtPoint:p];
+	if (!ip) return;
+	PSSpecifier *spec = [self jbSpecifierForIndexPath:ip inTable:t];
+	NSString *sig = [spec propertyForKey:@"jb_id"];
+	if (![sig isKindOfClass:[NSString class]] || !sig.length) return;
+
+	BOOL wasFav = [[self jbFavorites] containsObject:sig];
+	[self jbToggleFavoriteForSignature:sig];
+	AudioServicesPlaySystemSound(1519); // 轻微触感反馈
+
+	_specifiers = [self jbBuildSpecifiers];
+	[self reloadSpecifiers];
+
+	// 不弹框打扰，列表重建后自己会看到它出现在「置顶收藏」里
+	(void)wasFav;
+}
+
+- (void)jbInstallLongPress {
+	static BOOL done = NO;
+	if (done) return;
+	UITableView *t = [self jbTable];
+	if (!t) return;
+	UILongPressGestureRecognizer *gr = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(jbLongPress:)];
+	gr.minimumPressDuration = 0.55;
+	gr.cancelsTouchesInView = YES;
+	[t addGestureRecognizer:gr];
+	done = YES;
 }
 
 #pragma mark - 拖动排序
@@ -466,11 +563,11 @@ static NSString *const JBSelfBundle = @"POPreferences";
 
 // 只有第一段（插件条目）可动，分组行和按钮行不动
 - (BOOL)tableView:(UITableView *)tableView canMoveRowAtIndexPath:(NSIndexPath *)indexPath {
-	return indexPath.section == 0 && indexPath.row < (NSInteger)_entrySpecs.count;
+	return indexPath.section == _entrySection && indexPath.row < (NSInteger)_entrySpecs.count;
 }
 
 - (BOOL)tableView:(UITableView *)tableView canEditRowAtIndexPath:(NSIndexPath *)indexPath {
-	return indexPath.section == 0 && indexPath.row < (NSInteger)_entrySpecs.count;
+	return indexPath.section == _entrySection && indexPath.row < (NSInteger)_entrySpecs.count;
 }
 
 - (UITableViewCellEditingStyle)tableView:(UITableView *)tableView editingStyleForRowAtIndexPath:(NSIndexPath *)indexPath {
@@ -482,7 +579,7 @@ static NSString *const JBSelfBundle = @"POPreferences";
 }
 
 - (void)tableView:(UITableView *)tableView moveRowAtIndexPath:(NSIndexPath *)from toIndexPath:(NSIndexPath *)to {
-	if (from.section != 0 || to.section != 0) return;
+	if (from.section != _entrySection || to.section != _entrySection) return;
 	if (from.row >= (NSInteger)_entrySpecs.count || to.row >= (NSInteger)_entrySpecs.count) return;
 
 	id spec = _entrySpecs[from.row];
@@ -575,7 +672,7 @@ static const NSInteger JBHideButtonTagBase = 9100;
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
 	PSSpecifier *spec = nil;
 	@try {
-		if (indexPath.section == 0 && indexPath.row < (NSInteger)_entrySpecs.count) spec = _entrySpecs[indexPath.row];
+		if (indexPath.section == _entrySection && indexPath.row < (NSInteger)_entrySpecs.count) spec = _entrySpecs[indexPath.row];
 	} @catch (NSException *e) {}
 	if (!spec) spec = [self jbSpecifierForIndexPath:indexPath inTable:tableView];
 
