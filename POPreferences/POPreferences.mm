@@ -15,6 +15,81 @@ static NSString *const kPODonateURL = @"https://paypal.me/akemindayo"; // origin
 @interface POListController : PSListController
 @end
 
+// 容器页：不碰设置根页，自己扫描 PreferenceLoader 的入口清单，
+// 把所有第三方插件的设置页收进这一页。
+@interface JBTweakFolderController : PSListController
+@end
+
+@implementation JBTweakFolderController
+
+- (NSArray *)tweakSpecifiers {
+	NSMutableArray *result = [NSMutableArray array];
+	NSMutableDictionary *seen = [NSMutableDictionary dictionary];
+
+	NSArray *dirs = @[ PO2JBPath(@"/Library/PreferenceLoader/Preferences"),
+	                   @"/Library/PreferenceLoader/Preferences" ];
+	NSFileManager *fm = [NSFileManager defaultManager];
+
+	for (NSString *dir in dirs) {
+		NSArray *files = [fm contentsOfDirectoryAtPath:dir error:nil];
+		for (NSString *file in files) {
+			if (![file.pathExtension isEqualToString:@"plist"]) continue;
+			NSDictionary *root = [NSDictionary dictionaryWithContentsOfFile:[dir stringByAppendingPathComponent:file]];
+			NSDictionary *entry = root[@"entry"];
+			if (![entry isKindOfClass:[NSDictionary class]]) continue;
+
+			NSString *bundleID = entry[@"bundle"];
+			if (![bundleID isKindOfClass:[NSString class]]) continue;
+			// 自己的入口、Apple 自带的一律跳过
+			if ([bundleID isEqualToString:@"POPreferences"]) continue;
+			if ([bundleID hasPrefix:@"com.apple"]) continue;
+			if (seen[bundleID]) continue;
+			seen[bundleID] = @YES;
+
+			NSString *label = entry[@"label"] ?: bundleID;
+			NSString *detailName = entry[@"detail"];
+			Class detail = detailName ? NSClassFromString(detailName) : Nil;
+
+			PSSpecifier *spec = [PSSpecifier preferenceSpecifierNamed:label
+			                                                    target:self
+			                                                       set:NULL
+			                                                       get:NULL
+			                                                    detail:(detail ?: [PSListController class])
+			                                                      cell:[PSTableCell cellTypeFromString:(entry[@"cell"] ?: @"PSLinkCell")]
+			                                                      edit:nil];
+			[spec setProperty:bundleID forKey:@"bundle"];
+			if (entry[@"icon"]) [spec setProperty:entry[@"icon"] forKey:@"icon"];
+			if (entry[@"isController"]) [spec setProperty:entry[@"isController"] forKey:@"isController"];
+			[result addObject:spec];
+		}
+	}
+
+	[result sortUsingComparator:^NSComparisonResult(PSSpecifier *a, PSSpecifier *b) {
+		return [[a name] localizedCaseInsensitiveCompare:[b name]];
+	}];
+
+	NSMutableArray *all = [NSMutableArray array];
+	PSSpecifier *group = [PSSpecifier groupSpecifierWithName:[NSString stringWithFormat:@"插件（%lu）", (unsigned long)result.count]];
+	[all addObject:group];
+	[all addObjectsFromArray:result];
+	return all;
+}
+
+- (NSArray *)specifiers {
+	if (!_specifiers) {
+		_specifiers = [[self tweakSpecifiers] mutableCopy];
+	}
+	return _specifiers;
+}
+
+- (void)viewWillAppear:(BOOL)animated {
+	[super viewWillAppear:animated];
+	_specifiers = [[self tweakSpecifiers] mutableCopy];
+	[self reloadSpecifiers];
+}
+
+@end
+
 @implementation POListController
 
 - (NSArray *)specifiers {
