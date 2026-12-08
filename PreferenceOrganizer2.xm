@@ -1,26 +1,24 @@
-// 季伯归类 · 注入侧
+// 季伯归类 · 注入侧（1.2.0）
 //
-// 目标：设置根页只留一个「季伯归类」入口，点进去是全部已安装插件的列表。
-// 做法（低风险）：
-//   1. 只在 PSUIPrefsListController 的 -specifiers 返回值里做“删行 + 挪一格”，
-//      绝不新增/移动系统分组，绝不改动系统项，所以蓝牙/Wi‑Fi/iCloud/VPN 生成器
-//      的回调仍能按 identifier 找到自己的 specifier（前面几版的崩溃就是搬了系统组）。
-//   2. 需要删掉的只是 PreferenceLoader 登记的第三方插件入口，判定依据是现场扫描
-//      /Library/PreferenceLoader/Preferences 得到的 detail 类名与 bundle 名，
-//      不写死任何插件名单。
-//   3. 自己的入口挪到第一段第一行，也就是打开设置第一眼看到的位置。
-//   4. PreferenceLoader 是异步补入口的，所以根页出现后补做两轮清理（必要时重载）。
+// 两次真机崩溃的结论：
+//   1.1.0 SIGBUS：本 dylib 是 MRC，静态集合用了 autorelease 对象，池子一倒就是野指针。
+//   1.1.1 SIGABRT：栈是 updateSpyglassWithCompletion → PSListController reloadSpecifier:
+//   → UITableView _Bug_Detected_In_Client_Of_UITableView_Invalid_Batch_Updates。
+//   也就是说：设置根页的异步生成器正在对表格做“批量增删行”时，我们从 specifier 数组里
+//   抽了行，表格与数组的行数对不上，UIKit 直接抛异常终止进程。
+//
+// 所以 1.2.0 的硬规则：
+//   * 只在“表格还没铺任何行”的那一次 -specifiers 里改一次（开机进程内仅一次），
+//     改完就锁死，之后任何生成器回调都不再动数组；
+//   * 不 reloadSpecifiers、不延时补清理、不在主线程动画期间插行删行；
+//   * 只删第三方插件行，系统分组与系统项一个不动。
 #import "PreferenceOrganizer2.h"
 #import <objc/runtime.h>
 
-static const void *JBTagKey = &JBTagKey;
-
-static NSMutableSet *JBTweakDetailNames = nil;
-static NSMutableSet *JBTweakBundleNames = nil;
+static NSMutableSet *JBTweakDetailNames = nil;   // 自持有（MRC）
+static NSMutableSet *JBTweakBundleNames = nil;   // 自持有（MRC）
 static NSTimeInterval JBScanStamp = 0;
-static int JBRemovedThisPass = 0;
-static BOOL JBForceRepass = NO;
-static BOOL JBAppearedOnce = NO;
+static BOOL JBRootPassDone = NO;
 
 static NSArray *JBDirs(void) {
 	static NSArray *dirs = nil;
@@ -36,8 +34,6 @@ static void JBScanEntries(void) {
 	if (JBTweakDetailNames && now - JBScanStamp < 5.0) return;
 	JBScanStamp = now;
 
-	// 注意：本 dylib 是 MRC 编译，静态指针必须自己持有，否则 autorelease pool 一倒就成了野指针，
-	// 下一次扫描/比对时就是 SIGBUS（1.1.0 首版正是死在这里）。
 	NSMutableSet *classes = [[NSMutableSet alloc] init];
 	NSMutableSet *bundles = [[NSMutableSet alloc] init];
 	NSFileManager *fm = [NSFileManager defaultManager];
@@ -65,13 +61,13 @@ static void JBScanEntries(void) {
 		}
 	}
 
-	NSMutableSet *oldClasses = JBTweakDetailNames;
+	NSMutableSet *old = JBTweakDetailNames;
 	JBTweakDetailNames = classes;
-	[oldClasses release];
+	[old release];
 
-	NSMutableSet *oldBundles = JBTweakBundleNames;
+	old = JBTweakBundleNames;
 	JBTweakBundleNames = bundles;
-	[oldBundles release];
+	[old release];
 }
 
 static NSString *JBStringProperty(PSSpecifier *spec, NSString *key) {
@@ -80,7 +76,6 @@ static NSString *JBStringProperty(PSSpecifier *spec, NSString *key) {
 	return [v isKindOfClass:[NSString class]] ? v : nil;
 }
 
-// detail 属性可能是 Class 对象，也可能是类名字符串
 static NSString *JBDetailName(PSSpecifier *spec) {
 	id v = nil;
 	@try { v = [spec propertyForKey:@"detail"]; } @catch (NSException *e) {}
@@ -123,14 +118,12 @@ static PSSpecifier *JBMakeSelfCell(void) {
 - (id)specifiers {
 	id result = %orig;
 	if (![result isKindOfClass:[NSArray class]]) return result;
-	if (!JBForceRepass && objc_getAssociatedObject(result, JBTagKey)) return result;
+	if (JBRootPassDone) return result;
 
-	// 只在主线程改表；后台队列（PreferencesUI 的 Loading 队列）只读不碰
-	if (![NSThread isMainThread]) return result;
-	// 防重入：本方法在生成器回调和我们的整理里都可能被再次调到
-	static BOOL jbBusy = NO;
-	if (jbBusy) return result;
-	jbBusy = YES;
+	// 只允许“表格还空着”时改；表格一有行就锁死，绝不与生成器抢行号
+	UITableView *tv = nil;
+	@try { tv = self.tableView; } @catch (NSException *e) {}
+	if (tv && [tv numberOfSections] > 0) return result;
 
 	@try {
 		JBScanEntries();
@@ -167,7 +160,6 @@ static PSSpecifier *JBMakeSelfCell(void) {
 
 		for (PSSpecifier *spec in drop) {
 			[target removeObjectIdenticalTo:spec];
-			JBRemovedThisPass++;
 		}
 
 		if (!mine && [target count] > 1) {
@@ -176,7 +168,7 @@ static PSSpecifier *JBMakeSelfCell(void) {
 		}
 
 		if (mine) {
-			// 放在第一段第一行（分组行之后），只挪一格，不动分组结构
+			// 第一段第一行（分组行之后），只换位置，不改行数
 			NSUInteger cur = [target indexOfObjectIdenticalTo:mine];
 			NSUInteger want = target.count > 1 ? 1 : 0;
 			if (cur != NSNotFound && cur != want) {
@@ -186,46 +178,15 @@ static PSSpecifier *JBMakeSelfCell(void) {
 			}
 		}
 
-		objc_setAssociatedObject(result, JBTagKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-		JBForceRepass = NO;
+		JBRootPassDone = YES;
 
-		jbBusy = NO;
 		if (immutable) return target;
 		return result;
 	} @catch (NSException *e) {
-		NSLog(@"季伯归类: 整理根页失败 %@", e);
-		JBForceRepass = NO;
-		jbBusy = NO;
+		NSLog(@"季伯归类: 整理根页失败（保持原样）%@", e);
+		JBRootPassDone = YES;
 	}
 	return result;
-}
-
-- (void)viewDidAppear:(BOOL)animated {
-	%orig;
-	@try {
-		if (JBAppearedOnce) return;
-		JBAppearedOnce = YES;
-
-		// PreferenceLoader 补入口是异步的，补两轮清理
-		NSArray *delays = @[ @2.0, @4.5 ];
-		for (NSNumber *d in delays) {
-			dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)([d doubleValue] * NSEC_PER_SEC)),
-			               dispatch_get_main_queue(), ^{
-				@try {
-					JBForceRepass = YES;
-					JBRemovedThisPass = 0;
-					[self specifiers];
-					BOOL changed = (JBRemovedThisPass > 0);
-					JBForceRepass = NO;
-					if (changed) [self reloadSpecifiers];
-				} @catch (NSException *e) {
-					NSLog(@"季伯归类: 补清理失败 %@", e);
-				}
-			});
-		}
-	} @catch (NSException *e) {
-		NSLog(@"季伯归类: viewDidAppear 失败 %@", e);
-	}
 }
 
 %end
