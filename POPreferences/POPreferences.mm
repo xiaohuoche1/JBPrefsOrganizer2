@@ -17,6 +17,7 @@ static NSString *const JBSelfBundle = @"POPreferences";
 @interface JBTweakFolderController : PSListController {
 	NSMutableArray *_entrySpecs;   // 当前顺序下的条目 specifier（不含分组行/按钮行）
 	NSMutableArray *_entryDicts;   // 与 _entrySpecs 一一对应的原始 entry 信息
+	NSMutableArray *_cleanupLabels; // 根页清理行的条目名（按行序）
 }
 @end
 
@@ -255,6 +256,7 @@ static NSString *const JBSelfBundle = @"POPreferences";
 		[all addObject:g];
 
 		NSArray *hidden = [self jbHiddenLabels];
+		_cleanupLabels = [NSMutableArray array];
 		for (NSString *n in rootNames) {
 			BOOL isHidden = [hidden containsObject:n];
 			PSSpecifier *row = [PSSpecifier preferenceSpecifierNamed:([NSString stringWithFormat:@"%@ %@", isHidden ? @"✓" : @"○", n])
@@ -266,6 +268,8 @@ static NSString *const JBSelfBundle = @"POPreferences";
 			                                                      edit:nil];
 			[row setProperty:@"jbToggleHideRow" forKey:@"jb_action"];
 			[row setProperty:n forKey:@"jb_actionArg"];
+			[row setProperty:@(_cleanupLabels.count) forKey:@"jb_hide_index"];
+			[_cleanupLabels addObject:n];
 			[row setProperty:@(YES) forKey:@"enabled"];
 			[all addObject:row];
 		}
@@ -430,6 +434,46 @@ static NSString *const JBSelfBundle = @"POPreferences";
 	[self jbSetHidden:!isHidden forLabel:label];
 	_specifiers = [self jbBuildSpecifiers];
 	[self reloadSpecifiers];
+}
+
+static const NSInteger JBHideButtonTagBase = 9100;
+
+- (void)jbHideTap:(UIButton *)btn {
+	NSInteger idx = btn.tag - JBHideButtonTagBase;
+	if (idx < 0 || idx >= (NSInteger)_cleanupLabels.count) return;
+	NSString *label = _cleanupLabels[idx];
+	BOOL hidden = [[self jbHiddenLabels] containsObject:label];
+	[self jbSetHidden:!hidden forLabel:label];
+	_specifiers = [self jbBuildSpecifiers];
+	[self reloadSpecifiers];
+}
+
+// 这些行由我们自己挂透明按钮处理点击，不依赖表格 delegate
+- (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath {
+	@try { [super tableView:tableView willDisplayCell:cell forRowAtIndexPath:indexPath]; } @catch (NSException *e) {}
+
+	@try {
+		PSSpecifier *spec = [self jbSpecifierForIndexPath:indexPath inTable:tableView];
+		NSNumber *idx = [spec propertyForKey:@"jb_hide_index"];
+		if (![idx isKindOfClass:[NSNumber class]]) return;
+
+		NSInteger want = JBHideButtonTagBase + [idx integerValue];
+		UIButton *found = nil;
+		for (UIView *v in cell.contentView.subviews) {
+			if ([v isKindOfClass:[UIButton class]] && v.tag >= JBHideButtonTagBase) { found = (UIButton *)v; break; }
+		}
+		if (!found) {
+			UIButton *b = [[UIButton alloc] initWithFrame:cell.contentView.bounds];
+			b.backgroundColor = [UIColor clearColor];
+			b.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+			[b addTarget:self action:@selector(jbHideTap:) forControlEvents:UIControlEventTouchUpInside];
+			[cell.contentView addSubview:b];
+			[b release];
+			found = b;
+		}
+		found.tag = want;
+		found.frame = cell.contentView.bounds;
+	} @catch (NSException *e) {}
 }
 
 #pragma mark - 选择行
