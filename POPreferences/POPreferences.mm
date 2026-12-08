@@ -15,16 +15,48 @@ static NSString *const JBDomain = @"com.jiboteng.prefsorganizer";
 static NSString *const JBOrderKey = @"JBOrder";
 static NSString *const JBSelfBundle = @"POPreferences";
 
+// inline 设置页（整个界面写在入口 plist 的 items 里）用这个控制器自己渲染
+@interface JBDictListController : PSListController
+@property (nonatomic, copy) NSArray *jbItems;
+@end
+
+@implementation JBDictListController
+- (NSArray *)specifiers {
+	NSMutableArray *arr = [NSMutableArray array];
+	for (NSDictionary *d in self.jbItems) {
+		if (![d isKindOfClass:[NSDictionary class]]) continue;
+		NSString *cellName = d[@"cell"];
+		int type = [PSTableCell cellTypeFromString:([cellName isKindOfClass:[NSString class]] ? cellName : @"PSGroupCell")];
+		NSString *label = d[@"label"];
+		PSSpecifier *sp = [PSSpecifier preferenceSpecifierNamed:([label isKindOfClass:[NSString class]] ? label : @"")
+		                                                  target:self
+		                                                     set:@selector(setPreferenceValue:specifier:)
+		                                                     get:@selector(readPreferenceValue:)
+		                                                  detail:nil
+		                                                    cell:type
+		                                                    edit:nil];
+		for (NSString *k in d) {
+			if ([k isEqualToString:@"label"] || [k isEqualToString:@"cell"]) continue;
+			[sp setProperty:d[k] forKey:k];
+		}
+		[arr addObject:sp];
+	}
+	return arr;
+}
+@end
+
 @interface JBTweakFolderController : PSListController {
 
 	NSMutableArray *_entrySpecs;   // 当前顺序下的条目 specifier（不含分组行/按钮行）
 	NSMutableArray *_entryDicts;   // 与 _entrySpecs 一一对应的原始 entry 信息
 	NSMutableArray *_cleanupLabels; // 根页清理行的条目名（按行序）
 	NSMutableArray *_favSpecs;      // 置顶收藏的 specifier
+	NSMutableArray *_extraSpecs;    // 根页里的系统/其它功能页
 	NSInteger _entrySection;        // 全部插件所在的段号
 }
 - (Class)jbControllerClassInsideBundle:(NSString *)bundlePath;
 - (NSString *)jbBundlePathForName:(NSString *)bundle;
+- (PSSpecifier *)jbSpecifierForRootName:(NSString *)name;
 @end
 
 @implementation JBTweakFolderController
@@ -100,12 +132,10 @@ static NSString *const JBSelfBundle = @"POPreferences";
 			for (NSString *key in @[ @"detail", @"icon", @"isController", @"cell", @"plist", @"bundles" ]) {
 				if (entry[key]) info[key] = entry[key];
 			}
-			if (inlinePage && !detail.length) {
-				// inline 页：让 PSListController 直接读这份 plist 里的 items
-				info[@"detail"] = @"PSListController";
-				info[@"plist"] = [dir stringByAppendingPathComponent:file];
+			if (inlinePage) {
+				info[@"items"] = items;   // 原始 items，交给自渲染控制器
 				info[@"isController"] = @(YES);
-				info[@"bundle"] = dir;   // 同目录下的 icon png 靠它找图
+				info[@"bundle"] = dir;    // 同目录 icon png 靠它找图
 			}
 			[list addObject:info];
 		}
@@ -207,6 +237,8 @@ static NSString *const JBSelfBundle = @"POPreferences";
 
 // 通过 bundle 名把插件的设置包加载进来，再取 detail 类
 - (Class)jbResolveDetailForEntry:(NSDictionary *)info {
+	if ([info[@"items"] isKindOfClass:[NSArray class]]) return [JBDictListController class];
+
 	NSString *detail = info[@"detail"];
 	if (![detail isKindOfClass:[NSString class]] || detail.length == 0) return Nil;
 
@@ -333,6 +365,44 @@ static NSString *const JBFavKey = @"JBFavorites";
 	[[self jbDefaults] synchronize];
 }
 
+#pragma mark - 根页项（系统功能也能收藏）
+
+- (NSDictionary *)jbRootRows {
+	NSDictionary *d = [[self jbDefaults] dictionaryForKey:@"JBRootRows"];
+	return [d isKindOfClass:[NSDictionary class]] ? d : @{};
+}
+
+- (PSSpecifier *)jbSpecifierForRootName:(NSString *)name {
+	if (![name isKindOfClass:[NSString class]] || !name.length) return nil;
+	NSDictionary *r = [self jbRootRows][name];
+	NSString *detail = [r isKindOfClass:[NSDictionary class]] ? r[@"detail"] : nil;
+	if (![detail isKindOfClass:[NSString class]] || !detail.length) return nil;
+
+	Class cls = [self jbResolveLooseClass:detail];
+	if (!cls) return nil;
+
+	PSSpecifier *spec = [PSSpecifier preferenceSpecifierNamed:name
+	                                                    target:self set:NULL get:NULL
+	                                                    detail:cls cell:PSLinkCell edit:nil];
+	NSString *bundle = [r isKindOfClass:[NSDictionary class]] ? r[@"bundle"] : nil;
+	if ([bundle isKindOfClass:[NSString class]] && bundle.length) [spec setProperty:bundle forKey:@"bundle"];
+	[spec setProperty:[@"root:" stringByAppendingString:name] forKey:@"jb_id"];
+	return spec;
+}
+
+- (PSSpecifier *)jbSpecifierForSignature:(NSString *)sig {
+	if (![sig isKindOfClass:[NSString class]] || !sig.length) return nil;
+	if ([sig hasPrefix:@"root:"]) return [self jbSpecifierForRootName:[sig substringFromIndex:5]];
+
+	for (NSDictionary *info in _entryDicts) {
+		if ([[self jbSignatureForInfo:info] isEqualToString:sig]) return [self jbSpecifierForEntry:info];
+	}
+	for (NSDictionary *info in [self jbScanEntries]) {
+		if ([[self jbSignatureForInfo:info] isEqualToString:sig]) return [self jbSpecifierForEntry:info];
+	}
+	return nil;
+}
+
 #pragma mark - 建表
 
 - (PSSpecifier *)jbSpecifierForEntry:(NSDictionary *)info {
@@ -361,6 +431,11 @@ static NSString *const JBFavKey = @"JBFavorites";
 	[spec setProperty:(bundleRaw ?: @"") forKey:@"jb_bundle"];
 	NSString *sig = [self jbSignatureForInfo:info];
 	if (sig) [spec setProperty:sig forKey:@"jb_id"];
+	if ([info[@"items"] isKindOfClass:[NSArray class]]) {
+		[spec setProperty:info[@"items"] forKey:@"jb_items"];
+		NSString *tok = [NSString stringWithFormat:@"inline-%@", [self jbSignatureForInfo:info] ?: info[@"label"]];
+		[spec setProperty:tok forKey:@"jb_inline_token"];
+	}
 	if (info[@"icon"]) [spec setProperty:info[@"icon"] forKey:@"icon"];
 	if (info[@"isController"]) [spec setProperty:info[@"isController"] forKey:@"isController"];
 	if (info[@"plist"]) [spec setProperty:info[@"plist"] forKey:@"plist"];
@@ -409,12 +484,7 @@ static NSString *const JBFavKey = @"JBFavorites";
 		[all addObject:favGroup];
 
 		for (NSString *sig in favs) {
-			NSDictionary *hit = nil;
-			for (NSDictionary *info in _entryDicts) {
-				if ([[self jbSignatureForInfo:info] isEqualToString:sig]) { hit = info; break; }
-			}
-			if (!hit) continue;
-			PSSpecifier *fs = [self jbSpecifierForEntry:hit];
+			PSSpecifier *fs = [self jbSpecifierForSignature:sig];
 			if (!fs) continue;
 			[fs setProperty:@(YES) forKey:@"jb_fav"];
 			[_favSpecs addObject:fs];
@@ -429,6 +499,30 @@ static NSString *const JBFavKey = @"JBFavorites";
 	}
 
 	[all addObjectsFromArray:_entrySpecs];
+
+	// 设置里的全部功能（含系统页）：点星即可做成快捷入口
+	NSDictionary *rootRows = [self jbRootRows];
+	_extraSpecs = [NSMutableArray array];
+	if (rootRows.count) {
+		NSMutableArray *skip = [NSMutableArray array];
+		for (NSDictionary *info in _entryDicts) {
+			NSString *l = info[@"label"];
+			if ([l isKindOfClass:[NSString class]]) [skip addObject:l];
+		}
+		NSArray *names = [[rootRows allKeys] sortedArrayUsingSelector:@selector(localizedCaseInsensitiveCompare:)];
+		for (NSString *n in names) {
+			if ([skip containsObject:n]) continue;
+			PSSpecifier *sp = [self jbSpecifierForRootName:n];
+			if (sp) [_extraSpecs addObject:sp];
+		}
+		if (_extraSpecs.count) {
+			PSSpecifier *g = [PSSpecifier groupSpecifierWithName:[NSString stringWithFormat:@"设置功能（%lu）", (unsigned long)_extraSpecs.count]];
+			[g setProperty:@"这些是设置根页里的系统/其它功能页，点右侧星标即可置顶成快捷入口。"
+			      forKey:@"footerText"];
+			[all addObject:g];
+			[all addObjectsFromArray:_extraSpecs];
+		}
+	}
 
 	PSSpecifier *footer = [PSSpecifier groupSpecifierWithName:nil];
 	[footer setProperty:[NSString stringWithFormat:@"共 %lu 个插件 · 长按某行可置顶、再长按取消；点右上角「排序」可拖动调整顺序。",
@@ -658,6 +752,25 @@ static NSString *const JBFavKey = @"JBFavorites";
 static const NSInteger JBHideButtonTagBase = 9100;
 static const NSInteger JBStarButtonTagBase = 9200;
 static const NSInteger JBActionMaskTagBase = 9300;
+static const NSInteger JBInlineMaskTagBase = 9400;
+
+- (void)jbInlineTap:(UIButton *)btn {
+	NSString *tok = btn.accessibilityIdentifier;
+	if (![tok isKindOfClass:[NSString class]] || !tok.length) return;
+	NSArray *items = nil;
+	for (NSDictionary *info in _entryDicts) {
+		NSString *t = [NSString stringWithFormat:@"inline-%@", [self jbSignatureForInfo:info] ?: info[@"label"]];
+		if ([t isEqualToString:tok] && [info[@"items"] isKindOfClass:[NSArray class]]) { items = info[@"items"]; break; }
+	}
+	if (!items) return;
+
+	JBDictListController *vc = [[JBDictListController alloc] initForContentSize:self.view.bounds.size];
+	vc.jbItems = items;
+	vc.title = btn.accessibilityLabel;
+	@try { [self.navigationController pushViewController:vc animated:YES]; } @catch (NSException *e) {
+		NSLog(@"季伯归类: 打开 inline 页失败 %@", e);
+	}
+}
 
 - (void)jbActionMaskTap:(UIButton *)btn {
 	NSString *packed = btn.accessibilityIdentifier;
@@ -750,6 +863,31 @@ static const NSInteger JBActionMaskTagBase = 9300;
 			actMask.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
 		} else {
 			actMask.hidden = YES;
+		}
+
+		// 1c) inline 设置页（items 型）：也由我们自己 push 渲染
+		NSString *tok = [spec propertyForKey:@"jb_inline_token"];
+		UIButton *inl = nil;
+		for (UIView *v in cell.contentView.subviews) {
+			if ([v isKindOfClass:[UIButton class]] && v.tag >= JBInlineMaskTagBase) { inl = (UIButton *)v; break; }
+		}
+		if ([tok isKindOfClass:[NSString class]] && tok.length) {
+			if (!inl) {
+				inl = [UIButton buttonWithType:UIButtonTypeCustom];
+				inl.tag = JBInlineMaskTagBase;
+				inl.backgroundColor = [UIColor clearColor];
+				[inl addTarget:self action:@selector(jbInlineTap:) forControlEvents:UIControlEventTouchUpInside];
+				[cell.contentView addSubview:inl];
+			}
+			inl.accessibilityIdentifier = tok;
+			NSString *nm = nil;
+			@try { nm = [spec name]; } @catch (NSException *e) {}
+			inl.accessibilityLabel = nm ?: @"";
+			inl.hidden = NO;
+			inl.frame = cell.contentView.bounds;
+			inl.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+		} else {
+			inl.hidden = YES;
 		}
 
 		// 2) 插件行：右侧常驻星标，点它置顶/取消
