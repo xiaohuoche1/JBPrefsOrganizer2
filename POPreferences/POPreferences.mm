@@ -455,33 +455,7 @@ static NSString *const JBFavKey = @"JBFavorites";
 	[reset setProperty:@(YES) forKey:@"enabled"];
 	[all addObject:reset];
 
-	// 根页清理：有些插件自己往根页塞行、不登记入口，规则抓不到，这里手动点掉
-	NSArray *rootNames = [self jbRootVisibleNames];
-	if (rootNames.count) {
-		PSSpecifier *g = [PSSpecifier groupSpecifierWithName:@"根页清理（点一下切换）"];
-		[g setProperty:@"（先在设置根页上下滚一遍，名单才完整）点一下即隐藏、再点恢复；返回设置后下拉刷新生效。"
-		      forKey:@"footerText"];
-		[all addObject:g];
-
-		NSArray *hidden = [self jbHiddenLabels];
-		_cleanupLabels = [NSMutableArray array];
-		for (NSString *n in rootNames) {
-			BOOL isHidden = [hidden containsObject:n];
-			PSSpecifier *row = [PSSpecifier preferenceSpecifierNamed:([NSString stringWithFormat:@"%@ %@", isHidden ? @"✓" : @"○", n])
-			                                                    target:self
-			                                                       set:NULL
-			                                                       get:NULL
-			                                                    detail:nil
-			                                                      cell:PSButtonCell
-			                                                      edit:nil];
-			[row setProperty:@"jbToggleHideRow" forKey:@"jb_action"];
-			[row setProperty:n forKey:@"jb_actionArg"];
-			[row setProperty:@(_cleanupLabels.count) forKey:@"jb_hide_index"];
-			[_cleanupLabels addObject:n];
-			[row setProperty:@(YES) forKey:@"enabled"];
-			[all addObject:row];
-		}
-	}
+	// 「根页清理」列表已按用户要求移除；隐藏名单机制保留，已标记的条目继续隐藏
 
 	return all;
 }
