@@ -26,7 +26,7 @@ static NSString *const JBSelfBundle = @"POPreferences";
 	for (NSDictionary *d in self.jbItems) {
 		if (![d isKindOfClass:[NSDictionary class]]) continue;
 		NSString *cellName = d[@"cell"];
-		int type = [PSTableCell cellTypeFromString:([cellName isKindOfClass:[NSString class]] ? cellName : @"PSGroupCell")];
+		PSCellType type = [PSTableCell cellTypeFromString:([cellName isKindOfClass:[NSString class]] ? cellName : @"PSGroupCell")];
 		NSString *label = d[@"label"];
 		PSSpecifier *sp = [PSSpecifier preferenceSpecifierNamed:([label isKindOfClass:[NSString class]] ? label : @"")
 		                                                  target:self
