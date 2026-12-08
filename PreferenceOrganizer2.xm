@@ -172,7 +172,12 @@ static BOOL PO2OrganizeSpecifiers(NSMutableArray *specs, PSListController *root)
 	// vpn/蓝牙生成器在 endUpdates 时抛 "invalid number of sections"（1.0.5/1.0.6 崩因）。
 	PSSpecifier *link = PO2LinkSpecifier([NSString stringWithFormat:@"插件（%lu）", (unsigned long)tweaks.count],
 	                                     @"tweak", [TweakSpecifiersController class], nil, root);
-	[specs insertObject:link atIndex:0];
+
+	// 落点必须在已有的节里：index 0 位于第一个 group 之前，会凭空开一个新节，
+	// 那正是 UITableView "invalid number of sections" 的来源。
+	NSUInteger idx = specs.count;
+	if (idx > 0 && PO2IsGroup(specs[idx - 1])) idx -= 1;    // 末尾是分组头就插到它前面
+	[specs insertObject:link atIndex:idx];
 	return YES;
 }
 
@@ -295,12 +300,14 @@ static void PO2OrganizeRoot(PSListController *self) {
 	%orig;
 }
 
-// 把 Apple 自己的「带动画批量替换」降级成非动画刷新，
-// 避免它按旧行数/旧节数做 begin/endUpdates 时和我们改过的表对不上。
+
+
+%end
+
+%hook PSListController
 -(void) replaceContiguousSpecifiers:(NSArray *)specifiers withSpecifiers:(NSArray *)replacement animated:(BOOL)animated {
 	%orig(specifiers, replacement, NO);
 }
-
 %end
 
 %ctor {
