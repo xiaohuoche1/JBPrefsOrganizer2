@@ -468,7 +468,6 @@ static const NSInteger JBHideButtonTagBase = 9100;
 			b.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
 			[b addTarget:self action:@selector(jbHideTap:) forControlEvents:UIControlEventTouchUpInside];
 			[cell.contentView addSubview:b];
-			[b release];
 			found = b;
 		}
 		found.tag = want;
