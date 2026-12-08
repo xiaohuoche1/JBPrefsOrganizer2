@@ -234,11 +234,49 @@ static NSString *const JBSelfBundle = @"POPreferences";
 
 #pragma mark - 拖动排序
 
+// PSListController 自己管 _table，没有 -tableView 访问器；直接拿到表对象，
+// 否则只调 setEditing 表格不进编辑态，不会出现右侧拖动小手柄。
+- (UITableView *)jbTable {
+	id t = nil;
+	@try { t = [self valueForKey:@"_table"]; } @catch (NSException *e) {}
+	if ([t isKindOfClass:[UITableView class]]) return (UITableView *)t;
+	@try { t = [self valueForKey:@"tableView"]; } @catch (NSException *e) {}
+	if ([t isKindOfClass:[UITableView class]]) return (UITableView *)t;
+	@try {
+		for (UIView *v in self.view.subviews) {
+			if ([v isKindOfClass:[UITableView class]]) return (UITableView *)v;
+		}
+	} @catch (NSException *e) {}
+	return nil;
+}
+
+- (BOOL)jbTableIsEditing {
+	UITableView *t = [self jbTable];
+	if (t) return t.isEditing;
+	return [self isEditing];
+}
+
+- (void)jbSetTableEditing:(BOOL)on {
+	@try { [super setEditing:on animated:YES]; } @catch (NSException *e) {}
+	UITableView *t = [self jbTable];
+	if (t) {
+		t.allowsSelectionDuringEditing = YES;
+		@try { [t setEditing:on animated:YES]; } @catch (NSException *e) {}
+	}
+}
+
+- (void)setEditing:(BOOL)editing animated:(BOOL)animated {
+	@try { [super setEditing:editing animated:animated]; } @catch (NSException *e) {}
+	UITableView *t = [self jbTable];
+	if (t && t.isEditing != editing) {
+		t.allowsSelectionDuringEditing = YES;
+		@try { [t setEditing:editing animated:animated]; } @catch (NSException *e) {}
+	}
+}
+
 - (void)jbToggleEdit:(id)sender {
-	// 注意：PSListController 不一定有 -tableView（它是自己管的 _table），
-	// 这里只碰 UIViewController 一定有的 isEditing / setEditing:
-	BOOL on = ![self isEditing];
-	[self setEditing:on animated:YES];
+	BOOL on = ![self jbTableIsEditing];
+	[self jbSetTableEditing:on];
 	self.navigationItem.rightBarButtonItem.title = on ? @"完成" : @"排序";
 }
 

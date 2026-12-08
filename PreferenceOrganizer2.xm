@@ -20,6 +20,7 @@ static NSMutableSet *JBTweakBundleNames = nil;   // 自持有（MRC）
 static NSMutableSet *JBTweakLabels = nil;        // 自持有（MRC）
 static NSTimeInterval JBScanStamp = 0;
 static BOOL JBRootPassDone = NO;
+static PSSpecifier *JBKeptSelfSpec = nil;   // 只保留这一个「季伯归类」入口
 
 static NSArray *JBDirs(void) {
 	static NSArray *dirs = nil;
@@ -185,7 +186,12 @@ static BOOL JBIsOursSpecifier(PSSpecifier *spec) {
 
 static BOOL JBIsThirdPartyTweakRow(PSSpecifier *spec) {
 	if (!spec) return NO;
-	if (JBIsOursSpecifier(spec)) return NO;
+	// 自己的入口：只留一个，重复的压掉
+	if (JBIsOursSpecifier(spec)) {
+		if (JBKeptSelfSpec && spec != JBKeptSelfSpec) return YES;
+		if (!JBKeptSelfSpec) return NO;
+		return NO;
+	}
 	if (JBIsGroupRow(spec)) return NO;
 
 	NSString *detail = JBDetailName(spec);
@@ -204,20 +210,37 @@ static BOOL JBIsThirdPartyTweakRow(PSSpecifier *spec) {
 		if ([bundle containsString:@"/Library/PreferenceLoader/"]) return YES;
 	}
 
-	// detail 类实际住在第三方 PreferenceBundles 里，也算插件行
-	if (detail) {
+	// detail 类所在镜像不在系统目录 → 插件行（覆盖 TweakInject 注入、自带 dylib 的类型）
+	if (detail && ![detail hasPrefix:@"PS"] && ![detail hasPrefix:@"SUI"]) {
 		Class cls = NSClassFromString(detail);
-		NSBundle *clsBundle = cls ? [NSBundle bundleForClass:cls] : nil;
-		NSString *path = [clsBundle bundlePath];
-		if ([path isKindOfClass:[NSString class]] &&
-		    [path containsString:@"/Library/PreferenceBundles/"] &&
-		    ![path containsString:@"/System/Library/"]) return YES;
+		if (cls) {
+			BOOL tweak = NO;
+			const char *img = class_getImageName(cls);
+			if (img) {
+				NSString *path = [NSString stringWithUTF8String:img];
+				if ([path isKindOfClass:[NSString class]] &&
+				    ![path containsString:@"/System/"] &&
+				    ![path containsString:@"/Applications/"] &&
+				    ![path containsString:@"/Developer/"]) tweak = YES;
+			}
+			if (!tweak) {
+				NSString *bpath = [[NSBundle bundleForClass:cls] bundlePath];
+				if ([bpath isKindOfClass:[NSString class]] &&
+				    [bpath containsString:@"/Library/PreferenceBundles/"] &&
+				    ![bpath containsString:@"/System/"]) tweak = YES;
+			}
+			if (tweak) return YES;
+		}
 	}
 
 	// 最后兜底：名字与已登记的插件入口完全一致
 	NSString *label = nil;
 	@try { label = [spec name]; } @catch (NSException *e) {}
-	if ([label isKindOfClass:[NSString class]] && JBTweakLabels && [JBTweakLabels containsObject:label]) return YES;
+	if ([label isKindOfClass:[NSString class]] && JBTweakLabels) {
+		NSString *t = [label stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+		if ([JBTweakLabels containsObject:t]) return YES;
+		if ([JBTweakLabels containsObject:label]) return YES;
+	}
 
 	return NO;
 }
@@ -340,6 +363,8 @@ static void JBHookMethod(Class cls, SEL sel, IMP replacement, IMP *origOut, cons
 			mine = JBMakeSelfCell();
 			if (mine) [target insertObject:mine atIndex:1];
 		}
+
+		JBKeptSelfSpec = mine;
 
 		if (mine) {
 			// 第一段第一行（分组行之后），只换位置，不改行数
