@@ -274,33 +274,42 @@ static BOOL PO2OrganizeSpecifiers(NSMutableArray *specs, PSListController *root)
 #pragma mark - 根页
 
 static BOOL po2Organizing = NO;
+static BOOL po2Done = NO;
 
-// 只在取值方法里就地改数组 / 直接改 _specifiers 实例变量，
-// 绝不调用 setSpecifiers:（在 viewDidLoad 期间调用会 SIGBUS，1.0.3 就是这么炸的）
-static NSMutableArray *PO2RunOrganize(PSListController *self, NSMutableArray *specs) {
-	if (po2Organizing) return specs;
+// 只改 _specifiers 实例变量，不调 setSpecifiers:；
+// 改完立刻 reloadSpecifiers，让 UITableView 与数组同步，
+// 否则 Apple 后续的 vpn/蓝牙等批量更新会拿旧行数算 index path 直接抛异常（1.0.4 崩因）。
+static void PO2OrganizeRoot(PSListController *self) {
+	if (po2Organizing || po2Done) return;
 	po2Organizing = YES;
-	PO2InitPrefs();
 
-	NSMutableArray *work = specs;
-	BOOL copied = NO;
-	if (![specs isKindOfClass:[NSMutableArray class]]) {
-		work = specs ? [specs mutableCopy] : [NSMutableArray array];
-		copied = YES;
+	Ivar iv = class_getInstanceVariable([PSListController class], "_specifiers");
+	NSMutableArray *specs = iv ? object_getIvar(self, iv) : nil;
+	if (!specs) {
+		// 懒加载：先让 PSListController 自己把列表建出来
+		specs = [self specifiers];
+		if (iv && specs) object_setIvar(self, iv, specs);
 	}
-	BOOL changed = PO2OrganizeSpecifiers(work, self);
-	if (copied && changed) {
-		Ivar iv = class_getInstanceVariable([PSListController class], "_specifiers");
-		if (iv) object_setIvar(self, iv, work);
+	BOOL changed = NO;
+	if (specs) {
+		if (![specs isKindOfClass:[NSMutableArray class]]) {
+			specs = [specs mutableCopy];
+			if (iv) object_setIvar(self, iv, specs);
+		}
+		PO2InitPrefs();
+		changed = PO2OrganizeSpecifiers(specs, self);
 	}
+	po2Done = YES;
 	po2Organizing = NO;
-	return work;
+
+	if (changed) [self reloadSpecifiers];
 }
 
 %hook PSUIPrefsListController
 
--(NSMutableArray *) specifiers {
-	return PO2RunOrganize(self, %orig());
+-(void) viewDidLoad {
+	%orig;
+	PO2OrganizeRoot(self);
 }
 
 -(void) _setupiCloudSpecifier:(id)specifier {
@@ -323,15 +332,9 @@ static NSMutableArray *PO2RunOrganize(PSListController *self, NSMutableArray *sp
 	%orig;
 }
 
-%end
-
-// 备用挂点：万一根页控制器是 PSUIPrefsListController 的私有子类、覆盖了取值方法
-%hook PSListController
-
--(NSMutableArray *) specifiers {
-	NSMutableArray *specs = %orig();
-	if (![self respondsToSelector:NSSelectorFromString(@"appleAccountsDidChange")]) return specs;
-	return PO2RunOrganize(self, specs);
+-(void) vpnSpecifierGeneratorDidUpdate:(id)generator {
+	if (![self specifierForID:@"VPN"]) return;
+	%orig;
 }
 
 %end
