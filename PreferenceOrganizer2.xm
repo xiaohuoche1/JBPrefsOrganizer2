@@ -147,8 +147,9 @@ static PSSpecifier *PO2LinkSpecifier(NSString *label, NSString *category, Class 
 	return link;
 }
 
-static void PO2OrganizeSpecifiers(NSMutableArray *specs, PSListController *root) {
-	if (![specs isKindOfClass:[NSMutableArray class]] || !specs.count) return;
+static NSMutableArray *PO2OrganizeSpecifiers(NSArray *input, PSListController *root) {
+	if (!input.count) return nil;
+	NSMutableArray *specs = [input mutableCopy];
 
 	NSMutableArray *tweaks = [NSMutableArray array];
 	NSMutableArray *apps = [NSMutableArray array];
@@ -169,7 +170,7 @@ static void PO2OrganizeSpecifiers(NSMutableArray *specs, PSListController *root)
 		[toRemove addObject:s];
 	}
 
-	if (!toRemove.count) return;
+	if (!toRemove.count) return nil;
 
 	[specs removeObjectsInArray:toRemove];
 
@@ -186,7 +187,7 @@ static void PO2OrganizeSpecifiers(NSMutableArray *specs, PSListController *root)
 	AppStoreAppSpecifiers = apps;
 	AppleAppSpecifiers = system;
 
-	if (!tweaks.count && !apps.count && !system.count) return;
+	if (!tweaks.count && !apps.count && !system.count) return nil;
 
 	NSString *iconsDir = PO2JBPath(@"/Library/PreferenceBundles/POPreferences.bundle");
 	NSMutableArray *entries = [NSMutableArray array];
@@ -208,8 +209,11 @@ static void PO2OrganizeSpecifiers(NSMutableArray *specs, PSListController *root)
 		[entries addObject:PO2LinkSpecifier(label, @"system", [AppleAppSpecifiersController class], nil, root)];
 	}
 
+	// 分组头写进计数，兼做“引擎已加载”的可见标记
+	[group setName:[NSString stringWithFormat:@"季伯归类 · 插件 %lu / 应用 %lu / 系统 %lu", (unsigned long)tweaks.count, (unsigned long)apps.count, (unsigned long)system.count]];
 	NSIndexSet *set = [NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, entries.count)];
 	[specs insertObjects:entries atIndexes:set];
+	return specs;
 }
 
 #pragma mark - 分类页
@@ -259,15 +263,40 @@ static void PO2OrganizeSpecifiers(NSMutableArray *specs, PSListController *root)
 
 #pragma mark - 根页
 
+static BOOL po2Organizing = NO;
+
+static NSMutableArray *PO2RunOrganize(PSListController *self, NSMutableArray *specs) {
+	if (po2Organizing) return specs;
+	po2Organizing = YES;
+	PO2InitPrefs();
+	NSMutableArray *arranged = PO2OrganizeSpecifiers(specs, self);
+	po2Organizing = NO;
+	if (!arranged) return specs;
+	self.specifiers = arranged;   // 写回实例变量，否则父类重载会覆盖
+	return arranged;
+}
+
 %hook PSUIPrefsListController
 
 -(NSMutableArray *) specifiers {
 	NSMutableArray *specs = %orig();
-	PO2InitPrefs();
-	if ([specs isKindOfClass:[NSMutableArray class]]) {
-		PO2OrganizeSpecifiers(specs, self);
-	}
-	return specs;
+	return PO2RunOrganize(self, specs);
+}
+
+-(void) viewWillAppear:(BOOL)animated {
+	%orig;
+	[self reloadSpecifiers];
+}
+
+%end
+
+// 备用挂点：万一根页控制器是 PSUIPrefsListController 的私有子类、覆盖了取值方法
+%hook PSListController
+
+-(NSMutableArray *) specifiers {
+	NSMutableArray *specs = %orig();
+	if (![self respondsToSelector:NSSelectorFromString(@"appleAccountsDidChange")]) return specs;
+	return PO2RunOrganize(self, specs);
 }
 
 %end
