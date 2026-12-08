@@ -163,6 +163,10 @@ static BOOL PO2OrganizeSpecifiers(NSMutableArray *specs, PSListController *root)
 		if (PO2IsGroup(s)) continue;
 		NSString *category = PO2CategoryForSpecifier(s);
 
+		// 1.0.6：Apple 自带项全部原地保留。它们有 VPN/蓝牙/iCloud 等动态生成器，
+		// 搬走会触发 UIKit 批量更新错位（前几版崩溃都在这里）。
+		if ([category isEqualToString:@"system"]) category = nil;
+
 		// 连接组（WIFI / BLUETOOTH / CELLULAR / AIRPLANE_MODE…）的 identifier 是全大写，
 		// 系统会在蓝牙/网络状态变化时回调这些 specifier，搬去二级页会 SIGSEGV，原地保留。
 		id rawIdent = [s propertyForKey:@"identifier"];
@@ -220,7 +224,7 @@ static BOOL PO2OrganizeSpecifiers(NSMutableArray *specs, PSListController *root)
 	}
 
 	// 分组头写进计数，兼做“引擎已加载”的可见标记
-	[group setName:[NSString stringWithFormat:@"季伯归类 · 插件 %lu / 应用 %lu / 系统 %lu", (unsigned long)tweaks.count, (unsigned long)apps.count, (unsigned long)system.count]];
+	[group setName:[NSString stringWithFormat:@"季伯归类 · 插件 %lu / 应用 %lu", (unsigned long)tweaks.count, (unsigned long)apps.count]];
 	NSIndexSet *set = [NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, entries.count)];
 	[specs insertObjects:entries atIndexes:set];
 	return YES;
