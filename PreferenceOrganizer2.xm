@@ -36,8 +36,10 @@ static void JBScanEntries(void) {
 	if (JBTweakDetailNames && now - JBScanStamp < 5.0) return;
 	JBScanStamp = now;
 
-	NSMutableSet *classes = [NSMutableSet set];
-	NSMutableSet *bundles = [NSMutableSet set];
+	// 注意：本 dylib 是 MRC 编译，静态指针必须自己持有，否则 autorelease pool 一倒就成了野指针，
+	// 下一次扫描/比对时就是 SIGBUS（1.1.0 首版正是死在这里）。
+	NSMutableSet *classes = [[NSMutableSet alloc] init];
+	NSMutableSet *bundles = [[NSMutableSet alloc] init];
 	NSFileManager *fm = [NSFileManager defaultManager];
 
 	for (NSString *dir in JBDirs()) {
@@ -63,8 +65,13 @@ static void JBScanEntries(void) {
 		}
 	}
 
+	NSMutableSet *oldClasses = JBTweakDetailNames;
 	JBTweakDetailNames = classes;
+	[oldClasses release];
+
+	NSMutableSet *oldBundles = JBTweakBundleNames;
 	JBTweakBundleNames = bundles;
+	[oldBundles release];
 }
 
 static NSString *JBStringProperty(PSSpecifier *spec, NSString *key) {
@@ -117,6 +124,13 @@ static PSSpecifier *JBMakeSelfCell(void) {
 	id result = %orig;
 	if (![result isKindOfClass:[NSArray class]]) return result;
 	if (!JBForceRepass && objc_getAssociatedObject(result, JBTagKey)) return result;
+
+	// 只在主线程改表；后台队列（PreferencesUI 的 Loading 队列）只读不碰
+	if (![NSThread isMainThread]) return result;
+	// 防重入：本方法在生成器回调和我们的整理里都可能被再次调到
+	static BOOL jbBusy = NO;
+	if (jbBusy) return result;
+	jbBusy = YES;
 
 	@try {
 		JBScanEntries();
@@ -175,11 +189,13 @@ static PSSpecifier *JBMakeSelfCell(void) {
 		objc_setAssociatedObject(result, JBTagKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 		JBForceRepass = NO;
 
+		jbBusy = NO;
 		if (immutable) return target;
 		return result;
 	} @catch (NSException *e) {
 		NSLog(@"季伯归类: 整理根页失败 %@", e);
 		JBForceRepass = NO;
+		jbBusy = NO;
 	}
 	return result;
 }
