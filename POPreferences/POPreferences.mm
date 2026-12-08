@@ -434,11 +434,34 @@ static NSString *const JBSelfBundle = @"POPreferences";
 
 #pragma mark - 选择行
 
+// 任意一段的行都要能拿到自己的 specifier：优先问 cell，其次按 _specifiers 走一遍分组
+- (PSSpecifier *)jbSpecifierForIndexPath:(NSIndexPath *)indexPath inTable:(UITableView *)tableView {
+	@try {
+		UITableViewCell *cell = [tableView cellForRowAtIndexPath:indexPath];
+		if ([cell respondsToSelector:@selector(specifier)]) {
+			id s = [(id)cell specifier];
+			if ([s isKindOfClass:[PSSpecifier class]]) return s;
+		}
+	} @catch (NSException *e) {}
+
+	NSInteger section = -1, row = 0;
+	for (PSSpecifier *s in _specifiers) {
+		if (![s isKindOfClass:[PSSpecifier class]]) continue;
+		BOOL isGroup = NO;
+		@try { isGroup = ([s cellType] == PSGroupCell); } @catch (NSException *e) {}
+		if (isGroup) { section++; row = 0; continue; }
+		if (section == (NSInteger)indexPath.section && row == (NSInteger)indexPath.row) return s;
+		row++;
+	}
+	return nil;
+}
+
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
 	PSSpecifier *spec = nil;
 	@try {
 		if (indexPath.section == 0 && indexPath.row < (NSInteger)_entrySpecs.count) spec = _entrySpecs[indexPath.row];
 	} @catch (NSException *e) {}
+	if (!spec) spec = [self jbSpecifierForIndexPath:indexPath inTable:tableView];
 
 	NSString *jbAction = [spec propertyForKey:@"jb_action"];
 	if (jbAction.length) {
