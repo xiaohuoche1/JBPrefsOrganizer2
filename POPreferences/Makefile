@@ -7,7 +7,7 @@ BUNDLE_NAME = POPreferences
 POPreferences_FILES = POPreferences.mm
 POPreferences_INSTALL_PATH = /Library/PreferenceBundles
 POPreferences_FRAMEWORKS = UIKit
-POPreferences_PRIVATE_FRAMEWORKS = Preferences
+POPreferences_LDFLAGS = -undefined dynamic_lookup
 POPreferences_CFLAGS = -fobjc-arc -Wno-deprecated-declarations -Wno-unused-function -Wno-error
 
 ifeq ($(THEOS_PACKAGE_SCHEME),roothide)

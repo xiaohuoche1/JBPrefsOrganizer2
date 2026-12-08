@@ -12,7 +12,7 @@ TWEAK_NAME = PreferenceOrganizer2
 PreferenceOrganizer2_ARCHS = arm64
 PreferenceOrganizer2_FILES = PreferenceOrganizer2.xm PO2Log.mm
 PreferenceOrganizer2_FRAMEWORKS = UIKit Foundation
-PreferenceOrganizer2_PRIVATE_FRAMEWORKS = Preferences
+PreferenceOrganizer2_LDFLAGS = -undefined dynamic_lookup
 # Original code is MRC (no ARC); silence legacy-API warnings so -Werror doesn't trip
 PreferenceOrganizer2_CFLAGS = -Wno-deprecated-declarations -Wno-unused-function -Wno-unused-variable -Wno-objc-method-access -Wno-incompatible-pointer-types -Wno-sign-compare -Wno-int-conversion -Wno-shorten-64-to-32 -Wno-unused-but-set-variable -Wno-error
 
