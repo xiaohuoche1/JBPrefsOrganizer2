@@ -17,6 +17,7 @@
 
 static NSMutableSet *JBTweakDetailNames = nil;   // 自持有（MRC）
 static NSMutableSet *JBTweakBundleNames = nil;   // 自持有（MRC）
+static NSMutableSet *JBTweakLabels = nil;        // 自持有（MRC）
 static NSTimeInterval JBScanStamp = 0;
 static BOOL JBRootPassDone = NO;
 
@@ -36,6 +37,7 @@ static void JBScanEntries(void) {
 
 	NSMutableSet *classes = [[NSMutableSet alloc] init];
 	NSMutableSet *bundles = [[NSMutableSet alloc] init];
+	NSMutableSet *labels = [[NSMutableSet alloc] init];
 	NSFileManager *fm = [NSFileManager defaultManager];
 
 	for (NSString *dir in JBDirs()) {
@@ -55,6 +57,10 @@ static void JBScanEntries(void) {
 				if ([detail isKindOfClass:[NSString class]]) {
 					[classes addObject:detail];
 				}
+				id label = entry[@"label"];
+				if ([label isKindOfClass:[NSString class]] && [label length] > 1) {
+					[labels addObject:label];
+				}
 			} @catch (NSException *e) {
 				NSLog(@"季伯归类: 扫描 %@ 失败 %@", file, e);
 			}
@@ -67,6 +73,10 @@ static void JBScanEntries(void) {
 
 	old = JBTweakBundleNames;
 	JBTweakBundleNames = bundles;
+	[old release];
+
+	old = JBTweakLabels;
+	JBTweakLabels = labels;
 	[old release];
 }
 
@@ -135,6 +145,14 @@ static BOOL JBIsGroupRow(PSSpecifier *spec) {
 }
 
 static PSSpecifier *JBSpecifierAtIndexPath(id controller, NSIndexPath *indexPath) {
+	// 框架自带这套映射就用它，最准
+	@try {
+		if ([controller respondsToSelector:@selector(specifierAtIndexPath:)]) {
+			id s = [controller specifierAtIndexPath:indexPath];
+			if ([s isKindOfClass:[PSSpecifier class]]) return s;
+		}
+	} @catch (NSException *e) {}
+
 	NSArray *specs = nil;
 	@try { specs = [controller specifiers]; } @catch (NSException *e) { return nil; }
 	if (![specs isKindOfClass:[NSArray class]]) return nil;
@@ -174,11 +192,33 @@ static BOOL JBIsThirdPartyTweakRow(PSSpecifier *spec) {
 	if (detail && JBTweakDetailNames && [JBTweakDetailNames containsObject:detail]) return YES;
 
 	NSString *bundle = JBStringProperty(spec, @"bundle");
-	if (bundle && JBTweakBundleNames) {
-		if ([JBTweakBundleNames containsObject:bundle]) return YES;
-		NSString *name = [[bundle lastPathComponent] stringByDeletingPathExtension];
-		if (name && [JBTweakBundleNames containsObject:name]) return YES;
+	if (bundle) {
+		if (JBTweakBundleNames) {
+			if ([JBTweakBundleNames containsObject:bundle]) return YES;
+			NSString *name = [[bundle lastPathComponent] stringByDeletingPathExtension];
+			if (name && [JBTweakBundleNames containsObject:name]) return YES;
+		}
+		// 不走 PreferenceLoader 入口、自己往根页塞行的插件，靠路径识别
+		if ([bundle containsString:@"/Library/PreferenceBundles/"] &&
+		    ![bundle containsString:@"/System/Library/"]) return YES;
+		if ([bundle containsString:@"/Library/PreferenceLoader/"]) return YES;
 	}
+
+	// detail 类实际住在第三方 PreferenceBundles 里，也算插件行
+	if (detail) {
+		Class cls = NSClassFromString(detail);
+		NSBundle *clsBundle = cls ? [NSBundle bundleForClass:cls] : nil;
+		NSString *path = [clsBundle bundlePath];
+		if ([path isKindOfClass:[NSString class]] &&
+		    [path containsString:@"/Library/PreferenceBundles/"] &&
+		    ![path containsString:@"/System/Library/"]) return YES;
+	}
+
+	// 最后兜底：名字与已登记的插件入口完全一致
+	NSString *label = nil;
+	@try { label = [spec name]; } @catch (NSException *e) {}
+	if ([label isKindOfClass:[NSString class]] && JBTweakLabels && [JBTweakLabels containsObject:label]) return YES;
+
 	return NO;
 }
 
@@ -204,7 +244,14 @@ static void JBWillDisplayHook(id self, SEL _cmd, UITableView *tableView, UITable
 
 	@try {
 		if (JBIsRootController(self)) {
-			PSSpecifier *spec = JBSpecifierAtIndexPath(self, indexPath);
+			PSSpecifier *spec = nil;
+			@try {
+				if ([cell respondsToSelector:@selector(specifier)]) {
+					id s = [(id)cell specifier];
+					if ([s isKindOfClass:[PSSpecifier class]]) spec = s;
+				}
+			} @catch (NSException *e) {}
+			if (!spec) spec = JBSpecifierAtIndexPath(self, indexPath);
 			BOOL hide = (spec && JBIsThirdPartyTweakRow(spec));
 			cell.hidden = hide;
 			cell.alpha = hide ? 0.0f : 1.0f;

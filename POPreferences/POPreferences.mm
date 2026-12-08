@@ -235,10 +235,11 @@ static NSString *const JBSelfBundle = @"POPreferences";
 #pragma mark - 拖动排序
 
 - (void)jbToggleEdit:(id)sender {
-	BOOL on = !self.tableView.isEditing;
+	// 注意：PSListController 不一定有 -tableView（它是自己管的 _table），
+	// 这里只碰 UIViewController 一定有的 isEditing / setEditing:
+	BOOL on = ![self isEditing];
 	[self setEditing:on animated:YES];
-	UIBarButtonItem *it = self.navigationItem.rightBarButtonItem;
-	it.title = on ? @"完成" : @"排序";
+	self.navigationItem.rightBarButtonItem.title = on ? @"完成" : @"排序";
 }
 
 - (void)jbResetOrder {
