@@ -8,8 +8,6 @@ THEOS_PACKAGE_DIR_NAME = packages
 include $(THEOS)/makefiles/common.mk
 
 TWEAK_NAME = PreferenceOrganizer2
-# 主 dylib 只出 arm64（Linux clang11 arm64e 切片加载期 SIGBUS）；设置包保持 arm64+arm64e
-PreferenceOrganizer2_ARCHS = arm64
 PreferenceOrganizer2_FILES = PreferenceOrganizer2.xm PO2Log.mm
 PreferenceOrganizer2_FRAMEWORKS = UIKit Foundation
 PreferenceOrganizer2_LDFLAGS = -undefined dynamic_lookup
