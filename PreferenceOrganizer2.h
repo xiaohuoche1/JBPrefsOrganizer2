@@ -21,6 +21,13 @@
 @interface AppleAppSpecifiersController : PSListController
 @end
 
+// 设置根页控制器（Preferences 私有框架），iOS 15/16 上就是它
+@interface PSUIPrefsListController : PSListController
+@end
+
+@interface JBTweakFolderController : PSListController
+@end
+
 @interface TweakSpecifiersController : PSListController
 @end
 

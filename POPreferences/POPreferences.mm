@@ -1,34 +1,35 @@
-// PreferenceOrganizer 2 settings pane — RootHide/rootless port.
-// KarenPrefs dependency removed; uses stock Preferences.framework only.
+// 季伯归类 设置包 —— 插件收纳页。
+// 设计原则：不依赖系统生成器，不搬动系统分组，
+// 只把 PreferenceLoader 里登记的第三方插件入口自己扫描出来，画成一张可拖动排序的列表。
 #import "../PO2Common.h"
 #import <Preferences/PSListController.h>
 #import <Preferences/PSSpecifier.h>
 #import <Preferences/PSTableCell.h>
 #import <Preferences/PSSwitchTableCell.h>
 #import <UIKit/UIKit.h>
-#include <spawn.h>
-#include <signal.h>
+#include <objc/runtime.h>
 
-static NSString *const kPODonateURL = @"https://paypal.me/akemindayo"; // original author
-#define POColor [UIColor colorWithRed:1.0 green:168.0/255.0 blue:0.0 alpha:1.0]
+static NSString *const JBDomain = @"com.jiboteng.prefsorganizer";
+static NSString *const JBOrderKey = @"JBOrder";
+static NSString *const JBSelfBundle = @"POPreferences";
 
-@interface POListController : PSListController
-@end
-
-// 容器页：不碰设置根页，自己扫描 PreferenceLoader 的入口清单，
-// 把所有第三方插件的设置页收进这一页。
-@interface JBTweakFolderController : PSListController
+@interface JBTweakFolderController : PSListController {
+	NSMutableArray *_entrySpecs;   // 当前顺序下的条目 specifier（不含分组行/按钮行）
+	NSMutableArray *_entryDicts;   // 与 _entrySpecs 一一对应的原始 entry 信息
+}
 @end
 
 @implementation JBTweakFolderController
 
-- (NSArray *)tweakSpecifiers {
-	NSMutableArray *result = [NSMutableArray array];
-	NSMutableDictionary *seen = [NSMutableDictionary dictionary];
+#pragma mark - 扫描
 
+// 扫描 PreferenceLoader 的入口清单，返回所有第三方插件的 entry 字典
+- (NSMutableArray *)jbScanEntries {
+	NSMutableArray *list = [NSMutableArray array];
+	NSMutableSet *seen = [NSMutableSet set];
+	NSFileManager *fm = [NSFileManager defaultManager];
 	NSArray *dirs = @[ PO2JBPath(@"/Library/PreferenceLoader/Preferences"),
 	                   @"/Library/PreferenceLoader/Preferences" ];
-	NSFileManager *fm = [NSFileManager defaultManager];
 
 	for (NSString *dir in dirs) {
 		NSArray *files = [fm contentsOfDirectoryAtPath:dir error:nil];
@@ -38,158 +39,272 @@ static NSString *const kPODonateURL = @"https://paypal.me/akemindayo"; // origin
 			NSDictionary *entry = root[@"entry"];
 			if (![entry isKindOfClass:[NSDictionary class]]) continue;
 
-			NSString *bundleID = entry[@"bundle"];
-			if (![bundleID isKindOfClass:[NSString class]]) continue;
-			// 自己的入口、Apple 自带的一律跳过
-			if ([bundleID isEqualToString:@"POPreferences"]) continue;
-			if ([bundleID hasPrefix:@"com.apple"]) continue;
-			if (seen[bundleID]) continue;
-			seen[bundleID] = @YES;
+			NSString *bundle = entry[@"bundle"];
+			if (![bundle isKindOfClass:[NSString class]] || bundle.length == 0) continue;
+			if ([bundle isEqualToString:JBSelfBundle]) continue;
+			if ([bundle hasPrefix:@"com.apple"]) continue;
+			if ([seen containsObject:bundle]) continue;
+			[seen addObject:bundle];
 
-			NSString *label = entry[@"label"] ?: bundleID;
-			NSString *detailName = entry[@"detail"];
-			Class detail = detailName ? NSClassFromString(detailName) : Nil;
+			NSString *label = entry[@"label"];
+			if (![label isKindOfClass:[NSString class]] || label.length == 0) label = bundle;
 
-			PSSpecifier *spec = [PSSpecifier preferenceSpecifierNamed:label
-			                                                    target:self
-			                                                       set:NULL
-			                                                       get:NULL
-			                                                    detail:(detail ?: [PSListController class])
-			                                                      cell:[PSTableCell cellTypeFromString:(entry[@"cell"] ?: @"PSLinkCell")]
-			                                                      edit:nil];
-			[spec setProperty:bundleID forKey:@"bundle"];
-			if (entry[@"icon"]) [spec setProperty:entry[@"icon"] forKey:@"icon"];
-			if (entry[@"isController"]) [spec setProperty:entry[@"isController"] forKey:@"isController"];
-			[result addObject:spec];
+			NSMutableDictionary *info = [NSMutableDictionary dictionary];
+			info[@"bundle"] = bundle;
+			info[@"label"] = label;
+			info[@"plistFile"] = file;
+			for (NSString *key in @[ @"detail", @"icon", @"isController", @"cell", @"plist", @"bundles" ]) {
+				if (entry[key]) info[key] = entry[key];
+			}
+			[list addObject:info];
 		}
 	}
+	return list;
+}
 
-	[result sortUsingComparator:^NSComparisonResult(PSSpecifier *a, PSSpecifier *b) {
-		return [[a name] localizedCaseInsensitiveCompare:[b name]];
+// 通过 bundle 名把插件的设置包加载进来，再取 detail 类
+- (Class)jbResolveDetailForEntry:(NSDictionary *)info {
+	NSString *detail = info[@"detail"];
+	if (![detail isKindOfClass:[NSString class]] || detail.length == 0) return Nil;
+
+	Class c = NSClassFromString(detail);
+	if (c) return c;
+
+	NSString *bundle = info[@"bundle"];
+	NSString *dirs[] = { PO2JBPath(@"/Library/PreferenceBundles"), @"/Library/PreferenceBundles" };
+	for (int i = 0; i < 2; i++) {
+		NSString *path = [dirs[i] stringByAppendingPathComponent:[bundle stringByAppendingString:@".bundle"]];
+		@try {
+			NSBundle *b = [NSBundle bundleWithPath:path];
+			if (b && [b load]) {
+				c = NSClassFromString(detail);
+				if (c) return c;
+			}
+		} @catch (NSException *e) {
+			NSLog(@"季伯归类: 加载 %@ 失败 %@", bundle, e);
+		}
+	}
+	return Nil;
+}
+
+#pragma mark - 排序持久化
+
+- (NSUserDefaults *)jbDefaults {
+	static NSUserDefaults *d = nil;
+	if (!d) d = [[NSUserDefaults alloc] initWithSuiteName:JBDomain];
+	return d;
+}
+
+- (NSArray *)jbSavedOrder {
+	NSArray *a = [[self jbDefaults] arrayForKey:JBOrderKey];
+	return [a isKindOfClass:[NSArray class]] ? a : @[];
+}
+
+- (void)jbSaveOrder {
+	NSMutableArray *ids = [NSMutableArray array];
+	for (PSSpecifier *s in _entrySpecs) {
+		NSString *b = [s propertyForKey:@"jb_bundle"];
+		if (b) [ids addObject:b];
+	}
+	[[self jbDefaults] setObject:ids forKey:JBOrderKey];
+	[[self jbDefaults] synchronize];
+}
+
+#pragma mark - 建表
+
+- (PSSpecifier *)jbSpecifierForEntry:(NSDictionary *)info {
+	Class detail = [self jbResolveDetailForEntry:info];
+	if (!detail) return nil;
+
+	NSString *cellName = info[@"cell"];
+	if (![cellName isKindOfClass:[NSString class]] || cellName.length == 0) cellName = @"PSLinkCell";
+
+	PSSpecifier *spec = [PSSpecifier preferenceSpecifierNamed:info[@"label"]
+	                                                    target:self
+	                                                       set:NULL
+	                                                       get:NULL
+	                                                    detail:detail
+	                                                      cell:[PSTableCell cellTypeFromString:cellName]
+	                                                      edit:nil];
+	[spec setProperty:info[@"bundle"] forKey:@"bundle"];
+	[spec setProperty:info[@"bundle"] forKey:@"jb_bundle"];
+	if (info[@"icon"]) [spec setProperty:info[@"icon"] forKey:@"icon"];
+	if (info[@"isController"]) [spec setProperty:info[@"isController"] forKey:@"isController"];
+	if (info[@"plist"]) [spec setProperty:info[@"plist"] forKey:@"plist"];
+	return spec;
+}
+
+- (NSMutableArray *)jbBuildSpecifiers {
+	NSArray *raw = [self jbScanEntries];
+	NSMutableDictionary *byBundle = [NSMutableDictionary dictionary];
+	for (NSDictionary *info in raw) byBundle[info[@"bundle"]] = info;
+
+	// 先按用户保存的顺序排，新增的按名称补在后面
+	NSMutableArray *ordered = [NSMutableArray array];
+	_entrySpecs = [NSMutableArray array];
+	_entryDicts = [NSMutableArray array];
+
+	for (NSString *bundleID in [self jbSavedOrder]) {
+		NSDictionary *info = byBundle[bundleID];
+		if (!info) continue;
+		[ordered addObject:info];
+		[byBundle removeObjectForKey:bundleID];
+	}
+	NSArray *rest = [byBundle allValues];
+	rest = [rest sortedArrayUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
+		return [a[@"label"] localizedCaseInsensitiveCompare:b[@"label"]];
 	}];
+	[ordered addObjectsFromArray:rest];
+
+	NSMutableArray *failed = [NSMutableArray array];
+	for (NSDictionary *info in ordered) {
+		PSSpecifier *spec = [self jbSpecifierForEntry:info];
+		if (!spec) { [failed addObject:info[@"label"]]; continue; }
+		[_entrySpecs addObject:spec];
+		[_entryDicts addObject:info];
+	}
 
 	NSMutableArray *all = [NSMutableArray array];
-	PSSpecifier *group = [PSSpecifier groupSpecifierWithName:[NSString stringWithFormat:@"插件（%lu）", (unsigned long)result.count]];
-	[all addObject:group];
-	[all addObjectsFromArray:result];
+	[all addObjectsFromArray:_entrySpecs];
+
+	PSSpecifier *footer = [PSSpecifier groupSpecifierWithName:nil];
+	[footer setProperty:[NSString stringWithFormat:@"共 %lu 个插件 · 点右上角「排序」或按住右侧手柄拖动，位置会自动保存。",
+	                     (unsigned long)_entrySpecs.count]
+	             forKey:@"footerText"];
+	[all addObject:footer];
+
+	if (failed.count) {
+		PSSpecifier *g = [PSSpecifier groupSpecifierWithName:[NSString stringWithFormat:@"未能加载（%lu）", (unsigned long)failed.count]];
+		[g setProperty:[failed componentsJoinedByString:@"、"] forKey:@"footerText"];
+		[all addObject:g];
+	}
+
+	PSSpecifier *btnGroup = [PSSpecifier groupSpecifierWithName:nil];
+	[all addObject:btnGroup];
+	PSSpecifier *reset = [PSSpecifier preferenceSpecifierNamed:@"恢复默认顺序"
+	                                                    target:self
+	                                                       set:NULL
+	                                                       get:NULL
+	                                                    detail:nil
+	                                                      cell:PSButtonCell
+	                                                      edit:nil];
+	[reset setProperty:@"jbResetOrder" forKey:@"jb_action"];
+	[reset setProperty:@(YES) forKey:@"enabled"];
+	[all addObject:reset];
+
 	return all;
 }
 
 - (NSArray *)specifiers {
-	if (!_specifiers) {
-		_specifiers = [[self tweakSpecifiers] mutableCopy];
-	}
+	if (!_specifiers) _specifiers = [self jbBuildSpecifiers];
 	return _specifiers;
 }
 
 - (void)viewWillAppear:(BOOL)animated {
 	[super viewWillAppear:animated];
-	_specifiers = [[self tweakSpecifiers] mutableCopy];
+	if (!self.navigationItem.rightBarButtonItem) {
+		UIBarButtonItem *edit = [[UIBarButtonItem alloc] initWithTitle:@"排序"
+		                                                         style:UIBarButtonItemStylePlain
+		                                                        target:self
+		                                                        action:@selector(jbToggleEdit:)];
+		self.navigationItem.rightBarButtonItem = edit;
+	}
+	_specifiers = [self jbBuildSpecifiers];
 	[self reloadSpecifiers];
-}
-
-@end
-
-@implementation POListController
-
-- (NSArray *)specifiers {
-	if (!_specifiers) {
-		_specifiers = [self loadSpecifiersFromPlistName:@"PreferenceOrganizer2" target:self];
-	}
-	return _specifiers;
-}
-
-- (void)viewWillAppear:(BOOL)animated {
-	[super viewWillAppear:animated];
-	UIWindow *w = self.view.window ?: [UIApplication sharedApplication].keyWindow;
-	w.tintColor = POColor;
-	self.navigationController.navigationBar.tintColor = POColor;
 }
 
 - (void)viewWillDisappear:(BOOL)animated {
 	[super viewWillDisappear:animated];
-	self.view.window.tintColor = nil;
-	self.navigationController.navigationBar.tintColor = nil;
+	[self setEditing:NO animated:NO];
+	self.navigationItem.rightBarButtonItem.title = @"排序";
 }
 
-- (NSString *)po2String:(NSString *)key {
-	return [[NSBundle bundleForClass:[self class]] localizedStringForKey:key value:key table:@"PreferenceOrganizer2"];
+#pragma mark - 拖动排序
+
+- (void)jbToggleEdit:(id)sender {
+	BOOL on = !self.tableView.isEditing;
+	[self setEditing:on animated:YES];
+	UIBarButtonItem *it = self.navigationItem.rightBarButtonItem;
+	it.title = on ? @"完成" : @"排序";
 }
 
-- (void)po2Alert:(NSString *)title message:(NSString *)message button:(NSString *)button {
-	UIAlertController *ac = [UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
-	[ac addAction:[UIAlertAction actionWithTitle:button style:UIAlertActionStyleDefault handler:nil]];
-	[self presentViewController:ac animated:YES completion:nil];
-}
-
-- (void)resetSettings {
-	[[NSUserDefaults standardUserDefaults] removePersistentDomainForName:PO2PreferenceDomain];
-	[[NSFileManager defaultManager] removeItemAtPath:PO2PreferencePath error:nil];
-	CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFSTR("net.angelxwind.preferenceorganizer2-PreferencesChanged"), NULL, NULL, YES);
+- (void)jbResetOrder {
+	[[self jbDefaults] removeObjectForKey:JBOrderKey];
+	[[self jbDefaults] synchronize];
+	_specifiers = [self jbBuildSpecifiers];
 	[self reloadSpecifiers];
-	[self po2Alert:[self po2String:@"PREFS_RESET_SUCCESS"] message:[self po2String:@"PREFS_RESET_SUCCESS_DETAIL"] button:[self po2String:@"OK_WINK"]];
 }
 
-// "Apply (Quit Settings)": suspend to Home Screen, then exit so the next launch re-organises.
-- (void)closeSettings {
-	[self.view endEditing:YES];
-	[[NSUserDefaults standardUserDefaults] synchronize];
-	UIApplication *app = [UIApplication sharedApplication];
-	if ([app respondsToSelector:@selector(suspend)]) {
-		[app performSelector:@selector(suspend)];
+// 只有第一段（插件条目）可动，分组行和按钮行不动
+- (BOOL)tableView:(UITableView *)tableView canMoveRowAtIndexPath:(NSIndexPath *)indexPath {
+	return indexPath.section == 0 && indexPath.row < (NSInteger)_entrySpecs.count;
+}
+
+- (BOOL)tableView:(UITableView *)tableView canEditRowAtIndexPath:(NSIndexPath *)indexPath {
+	return indexPath.section == 0 && indexPath.row < (NSInteger)_entrySpecs.count;
+}
+
+- (UITableViewCellEditingStyle)tableView:(UITableView *)tableView editingStyleForRowAtIndexPath:(NSIndexPath *)indexPath {
+	return UITableViewCellEditingStyleNone;
+}
+
+- (BOOL)tableView:(UITableView *)tableView shouldIndentWhileEditingRowAtIndexPath:(NSIndexPath *)indexPath {
+	return NO;
+}
+
+- (void)tableView:(UITableView *)tableView moveRowAtIndexPath:(NSIndexPath *)from toIndexPath:(NSIndexPath *)to {
+	if (from.section != 0 || to.section != 0) return;
+	if (from.row >= (NSInteger)_entrySpecs.count || to.row >= (NSInteger)_entrySpecs.count) return;
+
+	id spec = _entrySpecs[from.row];
+	id info = _entryDicts[from.row];
+	[_entrySpecs removeObjectAtIndex:from.row];
+	[_entrySpecs insertObject:spec atIndex:to.row];
+	[_entryDicts removeObjectAtIndex:from.row];
+	[_entryDicts insertObject:info atIndex:to.row];
+
+	// 同步底层数组：条目从 index 0 起，紧跟其后的才是分组行
+	NSMutableArray *underlying = (NSMutableArray *)_specifiers;
+	[underlying removeObjectIdenticalTo:spec];
+	NSUInteger idx = to.row;
+	if (idx > underlying.count) idx = underlying.count;
+	[underlying insertObject:spec atIndex:idx];
+
+	[self jbSaveOrder];
+}
+
+#pragma mark - 选择行
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+	PSSpecifier *spec = nil;
+	@try {
+		if (indexPath.section == 0 && indexPath.row < (NSInteger)_entrySpecs.count) spec = _entrySpecs[indexPath.row];
+	} @catch (NSException *e) {}
+
+	NSString *jbAction = [spec propertyForKey:@"jb_action"];
+	if (jbAction.length) {
+		[tableView deselectRowAtIndexPath:indexPath animated:YES];
+		@try {
+			[self performSelector:NSSelectorFromString(jbAction) withObject:nil];
+		} @catch (NSException *e) {
+			NSLog(@"季伯归类: action %@ 失败 %@", jbAction, e);
+		}
+		return;
 	}
-	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-		exit(0);
-	});
+	[super tableView:tableView didSelectRowAtIndexPath:indexPath];
 }
 
-- (void)openDonate {
-	[[UIApplication sharedApplication] openURL:[NSURL URLWithString:kPODonateURL] options:@{} completionHandler:nil];
-}
+#pragma mark - 按钮动作
 
-@end
-
-@interface POSwitchCell : PSSwitchTableCell
-@end
-@implementation POSwitchCell
-- (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)identifier specifier:(PSSpecifier *)specifier {
-	self = [super initWithStyle:style reuseIdentifier:identifier specifier:specifier];
-	if (self) {
-		[(UISwitch *)self.control setOnTintColor:POColor];
+- (void)jbPerformAction:(PSSpecifier *)spec {
+	NSString *sel = [spec propertyForKey:@"action"];
+	if (sel.length) {
+		@try {
+			[self performSelector:NSSelectorFromString(sel) withObject:nil];
+		} @catch (NSException *e) {
+			NSLog(@"季伯归类: action %@ 失败 %@", sel, e);
+		}
 	}
-	return self;
 }
-@end
 
-@interface POButtonCell : PSTableCell
-@end
-@implementation POButtonCell
-- (void)layoutSubviews {
-	[super layoutSubviews];
-	self.textLabel.textColor = POColor;
-}
-@end
-
-@interface POBannerCell : PSTableCell
-@end
-@implementation POBannerCell
-- (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)identifier specifier:(PSSpecifier *)specifier {
-	self = [super initWithStyle:style reuseIdentifier:identifier specifier:specifier];
-	if (self) {
-		self.backgroundColor = [UIColor clearColor];
-		self.selectionStyle = UITableViewCellSelectionStyleNone;
-		UIImage *img = [UIImage imageNamed:@"PreferenceOrganizer2Banner" inBundle:[NSBundle bundleForClass:[POListController class]] compatibleWithTraitCollection:nil];
-		UIImageView *iv = [[UIImageView alloc] initWithImage:img];
-		iv.contentMode = UIViewContentModeScaleAspectFit;
-		iv.translatesAutoresizingMaskIntoConstraints = NO;
-		[self.contentView addSubview:iv];
-		[NSLayoutConstraint activateConstraints:@[
-			[iv.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor],
-			[iv.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor],
-			[iv.topAnchor constraintEqualToAnchor:self.contentView.topAnchor],
-			[iv.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor],
-		]];
-	}
-	return self;
-}
 @end
