@@ -279,6 +279,7 @@ static BOOL PO2OrganizeSpecifiers(NSMutableArray *specs, PSListController *root)
 
 static BOOL po2Organizing = NO;
 static BOOL po2Done = NO;
+static BOOL po2Scheduled = NO;
 
 // 只改 _specifiers 实例变量，不调 setSpecifiers:；
 // 改完立刻 reloadSpecifiers，让 UITableView 与数组同步，
@@ -311,9 +312,16 @@ static void PO2OrganizeRoot(PSListController *self) {
 
 %hook PSUIPrefsListController
 
--(void) viewDidLoad {
+// 不在 viewDidLoad 里动数组：那时 Apple 的 VPN/蓝牙生成器还没跑完，
+// 抢在它们前面改结构会让它们的 begin/endUpdates 与表格行数对不上（1.0.5/1.0.6 的崩溃）。
+// 改到首次 viewDidAppear 之后延迟 0.4s，等 Apple 这轮更新全部落地再重排。
+-(void) viewDidAppear:(BOOL)animated {
 	%orig;
-	PO2OrganizeRoot(self);
+	if (po2Done || po2Scheduled) return;
+	po2Scheduled = YES;
+	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+		PO2OrganizeRoot(self);
+	});
 }
 
 -(void) _setupiCloudSpecifier:(id)specifier {
