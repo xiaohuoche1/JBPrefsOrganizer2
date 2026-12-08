@@ -27,6 +27,30 @@ static PSSpecifier *JBKeptSelfSpec = nil;   // 只保留这一个「季伯归类
 static NSMutableSet *JBHiddenLabels = nil;
 static NSTimeInterval JBHiddenStamp = 0;
 
+static NSMutableArray *JBSeenNames = nil;
+
+static void JBRecordRootName(NSString *name) {
+	if (![name isKindOfClass:[NSString class]] || name.length == 0) return;
+	if ([name isEqualToString:@"季伯归类"]) return;
+	if (!JBSeenNames) {
+		JBSeenNames = [[NSMutableArray alloc] init];
+		@try {
+			NSUserDefaults *d = [[NSUserDefaults alloc] initWithSuiteName:@"com.jiboteng.prefsorganizer"];
+			NSArray *a = [d arrayForKey:@"JBRootNames"];
+			if ([a isKindOfClass:[NSArray class]]) [JBSeenNames addObjectsFromArray:a];
+			[d release];
+		} @catch (NSException *e) {}
+	}
+	if ([JBSeenNames containsObject:name]) return;
+	[JBSeenNames addObject:name];
+	@try {
+		NSUserDefaults *d = [[NSUserDefaults alloc] initWithSuiteName:@"com.jiboteng.prefsorganizer"];
+		[d setObject:JBSeenNames forKey:@"JBRootNames"];
+		[d synchronize];
+		[d release];
+	} @catch (NSException *e) {}
+}
+
 static void JBRefreshHiddenLabels(void) {
 	NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
 	if (JBHiddenLabels && now - JBHiddenStamp < 1.0) return;
@@ -287,6 +311,11 @@ static CGFloat JBHeightHook(id self, SEL _cmd, UITableView *tableView, NSIndexPa
 	@try {
 		if (JBIsRootController(self)) {
 			PSSpecifier *spec = JBSpecifierAtIndexPath(self, indexPath);
+			if (spec && !JBIsGroupRow(spec) && ![JBDetailName(spec) isEqualToString:@"JBTweakFolderController"]) {
+				NSString *n = nil;
+				@try { n = [spec name]; } @catch (NSException *e) {}
+				JBRecordRootName(n);
+			}
 			if (spec && JBIsThirdPartyTweakRow(spec)) return 0.0f;
 		}
 	} @catch (NSException *e) {}
@@ -310,6 +339,11 @@ static void JBWillDisplayHook(id self, SEL _cmd, UITableView *tableView, UITable
 				}
 			} @catch (NSException *e) {}
 			if (!spec) spec = JBSpecifierAtIndexPath(self, indexPath);
+			if (spec && !JBIsGroupRow(spec) && ![JBDetailName(spec) isEqualToString:@"JBTweakFolderController"]) {
+				NSString *n = nil;
+				@try { n = [spec name]; } @catch (NSException *e) {}
+				JBRecordRootName(n);
+			}
 			BOOL hide = (spec && JBIsThirdPartyTweakRow(spec));
 			cell.hidden = hide;
 			cell.alpha = hide ? 0.0f : 1.0f;

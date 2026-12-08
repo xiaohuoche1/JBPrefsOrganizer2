@@ -250,7 +250,7 @@ static NSString *const JBSelfBundle = @"POPreferences";
 	NSArray *rootNames = [self jbRootVisibleNames];
 	if (rootNames.count) {
 		PSSpecifier *g = [PSSpecifier groupSpecifierWithName:@"根页清理（点一下切换）"];
-		[g setProperty:@"下面列出设置根页里还显示着的条目，点一下即隐藏、再点恢复。返回设置后下拉刷新一次生效。"
+		[g setProperty:@"（先在设置根页上下滚一遍，名单才完整）点一下即隐藏、再点恢复；返回设置后下拉刷新生效。"
 		      forKey:@"footerText"];
 		[all addObject:g];
 
@@ -295,27 +295,16 @@ static NSString *const JBSelfBundle = @"POPreferences";
 
 // 从设置根页（本页的父控制器）抓出仍然显示着的条目名
 - (NSArray *)jbRootVisibleNames {
+	// 名字由注入侧在根页渲染时逐个记录（JBRootNames），这里只读，绝不去碰根控制器对象
+	NSArray *a = [[self jbDefaults] arrayForKey:@"JBRootNames"];
+	if (![a isKindOfClass:[NSArray class]]) return @[];
 	NSMutableArray *names = [NSMutableArray array];
-	PSListController *root = nil;
-	@try {
-		id first = [self.navigationController.viewControllers firstObject];
-		if ([first isKindOfClass:[PSListController class]]) root = first;
-	} @catch (NSException *e) {}
-	if (!root) return names;
-
-	NSArray *specs = nil;
-	@try { specs = [root specifiers]; } @catch (NSException *e) { return names; }
-	for (PSSpecifier *s in specs) {
-		if (![s isKindOfClass:[PSSpecifier class]]) continue;
-		BOOL isGroup = NO;
-		@try { isGroup = ([s cellType] == PSGroupCell); } @catch (NSException *e) {}
-		if (isGroup) continue;
-		NSString *n = nil;
-		@try { n = [s name]; } @catch (NSException *e) {}
-		if (![n isKindOfClass:[NSString class]] || n.length == 0) continue;
-		if ([n isEqualToString:@"季伯归类"]) continue;
-		if (![names containsObject:n]) [names addObject:n];
+	for (id o in a) {
+		if (![o isKindOfClass:[NSString class]] || [o length] == 0) continue;
+		if ([o isEqualToString:@"季伯归类"]) continue;
+		if (![names containsObject:o]) [names addObject:o];
 	}
+	[names sortUsingSelector:@selector(localizedCaseInsensitiveCompare:)];
 	return names;
 }
 
