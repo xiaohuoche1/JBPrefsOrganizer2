@@ -14,7 +14,7 @@ def run(*args):return subprocess.check_output(args,text=True).strip()
 info={k:run('dpkg-deb','-f',str(pkg),k) for k in ('Package','Version','Architecture','Depends')}
 test(info['Architecture']==expected_arch,'scheme package architecture')
 test(info['Package']=='com.jiboteng.prefsorganizer','upgrade package id')
-test(info['Version']=='2.0.0-test1','exact finalpackage version')
+test(info['Version']=='2.0.0-test2','exact finalpackage version')
 test('firmware (<< 17.3.2)' in info['Depends'],'upper OS bound')
 slices=[]
 with tempfile.TemporaryDirectory() as td:
