@@ -52,13 +52,18 @@ with tempfile.TemporaryDirectory() as td:
         # query is distinct from tableView:numberOfRowsInSection: data sources.
         selector=b'numberOfRowsInSection:'
         test(not re.search(rb'(?:^|\x00)'+re.escape(selector)+rb'\x00',thin), 'no direct root row-count layout query')
-        commands=[];deps=[];minos=None;pos=32
+        commands=[];deps=[];rpaths=[];minos=None;pos=32
         for _ in range(header[4]):
             cmd,cmdsize=struct.unpack_from('<II',thin,pos);test(cmdsize>=8,'valid load command size')
             commands.append(cmd)
             if cmd==0x32:
                 platform,minos,sdk,ntools=struct.unpack_from('<IIII',thin,pos+8)
                 test(platform==2,'native iOS, not simulator')
+            if cmd==0x8000001c:
+                noff=struct.unpack_from('<I',thin,pos+8)[0]
+                path=thin[pos+noff:pos+cmdsize].split(b'\0')[0].decode()
+                rpaths.append(path)
+                test(not any(x in path for x in ('/Users/','/tmp/','/home/')),'no runner absolute rpath')
             if cmd in (0xc,0x18|0x80000000,0x1f|0x80000000,0xd):
                 noff=struct.unpack_from('<I',thin,pos+8)[0]
                 name=thin[pos+noff:pos+cmdsize].split(b'\0')[0].decode()
@@ -69,13 +74,14 @@ with tempfile.TemporaryDirectory() as td:
         test(0x1d in commands,'embedded code signature present')
         test(any('Preferences.framework' in x for x in deps),'system Preferences framework linkage')
         if scheme=='rootless':
-            test(any(x=='/var/jb/usr/lib/libsubstrate.dylib' for x in deps),'rootless substrate relocation')
+            test(any(x=='@rpath/CydiaSubstrate.framework/CydiaSubstrate' for x in deps),'rootless framework-form substrate linkage')
+            test('/var/jb/Library/Frameworks' in rpaths and '/var/jb/usr/lib' in rpaths,'rootless framework and library search paths')
             test(not any('.jbroot/' in x or 'libroothide' in x for x in deps),'rootless has no roothide linkage')
         else:
             test(any(x=='@loader_path/.jbroot/usr/lib/libsubstrate.dylib' for x in deps),'roothide substrate relocation')
             test(any(x=='@loader_path/.jbroot/usr/lib/libroothide.dylib' for x in deps),'roothide runtime dependency')
             test(not any(x.startswith('/var/jb/') for x in deps),'roothide has no rootless absolute linkage')
-        slices.append({'cpu_subtype':hex(sub),'minos':'15.0','dependencies':deps})
+        slices.append({'cpu_subtype':hex(sub),'minos':'15.0','dependencies':deps,'rpaths':rpaths})
     test({s['cpu_subtype'] for s in slices}=={'0x0','0x80000002'},'real modern arm64e ABI subtype and arm64')
     subprocess.run(['lipo',str(lib),'-verify_arch','arm64','arm64e'],check=True)
     subprocess.run(['codesign','--verify','--strict','--verbose=2',str(lib)],check=True)
