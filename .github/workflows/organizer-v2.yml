@@ -48,12 +48,12 @@ jobs:
           set -euo pipefail
           mkdir -p dist
           make clean package THEOS_PACKAGE_SCHEME=rootless THEOS_PACKAGE_DEBUG=0 2>&1 | tee rootless-build.log
-          cp "$(find packages -name '*.deb' -type f | head -1)" dist/JiboOrganizer_2.0.0-test2_rootless.deb
+          cp "$(find packages -name '*.deb' -type f | head -1)" dist/JiboOrganizer_2.0.0-test3_rootless.deb
           rm -rf packages
           make clean package THEOS_PACKAGE_SCHEME=roothide THEOS_PACKAGE_DEBUG=0 2>&1 | tee roothide-build.log
-          cp "$(find packages -name '*.deb' -type f | head -1)" dist/JiboOrganizer_2.0.0-test2_roothide.deb
-          python3 tests/verify_deb.py dist/JiboOrganizer_2.0.0-test2_rootless.deb rootless 2>&1 | tee rootless-verification.log
-          python3 tests/verify_deb.py dist/JiboOrganizer_2.0.0-test2_roothide.deb roothide 2>&1 | tee roothide-verification.log
+          cp "$(find packages -name '*.deb' -type f | head -1)" dist/JiboOrganizer_2.0.0-test3_roothide.deb
+          python3 tests/verify_deb.py dist/JiboOrganizer_2.0.0-test3_rootless.deb rootless 2>&1 | tee rootless-verification.log
+          python3 tests/verify_deb.py dist/JiboOrganizer_2.0.0-test3_roothide.deb roothide 2>&1 | tee roothide-verification.log
           shasum -a 256 dist/*.deb > dist/SHA256SUMS
           cp core-tests.json theos-submodules.txt dist/
           cp README.md dist/README.md
@@ -74,12 +74,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          TAG="organizer-v2.0.0-test2-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --target "$(git rev-parse HEAD)" --title "季伯归类 2.0.0-test2 · 无根 / 隐根" --prerelease --notes "iOS 15.0–17.3.1. rootless and roothide, arm64 + modern arm64e. Built with pinned Theos and Apple Xcode. Includes static package and Apple signature verification; not device-runtime tested. Install only the matching scheme."
+          TAG="organizer-v2.0.0-test3-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --target "$(git rev-parse HEAD)" --title "季伯归类 2.0.0-test3 · 无根 / 隐根" --prerelease --notes "iOS 15.0–17.3.1. rootless and roothide, arm64 + modern arm64e. Built with pinned Theos and Apple Xcode. Includes static package and Apple signature verification; not device-runtime tested. Install only the matching scheme."
       - uses: actions/upload-artifact@v4
         if: success()
         with:
-          name: JiboOrganizer-2.0.0-test2-two-schemes
+          name: JiboOrganizer-2.0.0-test3-two-schemes
           path: Organizer/dist/
           if-no-files-found: error
           retention-days: 30
