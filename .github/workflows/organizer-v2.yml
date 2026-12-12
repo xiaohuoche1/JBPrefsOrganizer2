@@ -1,4 +1,4 @@
-name: Build Organizer 2.0 - rootless and roothide
+name: Build Organizer 2.0.1 stable - rootless and roothide
 on:
   workflow_dispatch:
   push:
@@ -8,7 +8,7 @@ permissions:
   contents: write
 concurrency:
   group: organizer-v2-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   build:
     runs-on: macos-latest
@@ -36,8 +36,7 @@ jobs:
           mkdir -p "$THEOS/sdks"
           ln -sfn "$SDK_PATH" "$THEOS/sdks/iPhoneOS${SDK_VER}.sdk"
           echo "THEOS=$THEOS" >> "$GITHUB_ENV"
-          xcodebuild -version
-          xcrun clang --version
+          { sw_vers; xcodebuild -version; xcrun clang --version; echo "SDK $SDK_VER"; git -C "$THEOS" rev-parse HEAD; } | tee toolchain.txt
           git -C "$THEOS" submodule status --recursive > theos-submodules.txt
       - name: Test the real portable sorting core and source guardrails
         run: |
@@ -46,40 +45,42 @@ jobs:
       - name: Build the two user-requested schemes
         run: |
           set -euo pipefail
+          rm -rf dist packages
           mkdir -p dist
-          make clean package THEOS_PACKAGE_SCHEME=rootless THEOS_PACKAGE_DEBUG=0 2>&1 | tee rootless-build.log
-          cp "$(find packages -name '*.deb' -type f | head -1)" dist/JiboOrganizer_2.0.0-test3_rootless.deb
-          rm -rf packages
-          make clean package THEOS_PACKAGE_SCHEME=roothide THEOS_PACKAGE_DEBUG=0 2>&1 | tee roothide-build.log
-          cp "$(find packages -name '*.deb' -type f | head -1)" dist/JiboOrganizer_2.0.0-test3_roothide.deb
-          python3 tests/verify_deb.py dist/JiboOrganizer_2.0.0-test3_rootless.deb rootless 2>&1 | tee rootless-verification.log
-          python3 tests/verify_deb.py dist/JiboOrganizer_2.0.0-test3_roothide.deb roothide 2>&1 | tee roothide-verification.log
-          shasum -a 256 dist/*.deb > dist/SHA256SUMS
-          cp core-tests.json theos-submodules.txt dist/
+          for SCHEME in rootless roothide; do
+            rm -rf packages
+            make clean package THEOS_PACKAGE_SCHEME="$SCHEME" THEOS_PACKAGE_DEBUG=0 2>&1 | tee "$SCHEME-build.log"
+            COUNT=$(find packages -name '*.deb' -type f | wc -l | tr -d ' ')
+            test "$COUNT" = 1
+            DEB=$(find packages -name '*.deb' -type f)
+            cp "$DEB" "dist/JiboOrganizer_2.0.1_$SCHEME.deb"
+            python3 tests/verify_deb.py "dist/JiboOrganizer_2.0.1_$SCHEME.deb" "$SCHEME" 2>&1 | tee "$SCHEME-verification.log"
+          done
+          git archive --format=zip HEAD Organizer .github/workflows/organizer-v2.yml > dist/Organizer_2.0.1_source.zip
+          cp core-tests.json theos-submodules.txt toolchain.txt dist/
           cp README.md dist/README.md
+          cp RELEASE_NOTES.md dist/RELEASE_NOTES.md
+          cp *-build.log *-verification.log dist/
           git rev-parse HEAD > dist/SOURCE_COMMIT
-      - name: Preserve exact failure diagnostics
-        if: failure()
-        run: |
-          set -euo pipefail
-          for log in *-build.log *-verification.log; do
-            if [ -f "$log" ]; then echo "=== $log ==="; tail -n 100 "$log"; fi
-          done > build-failure.txt
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add build-failure.txt
-          git diff --cached --quiet || { git commit -m 'Record exact Organizer build failure'; git push origin HEAD:feature/favorites-customization; }
+          (cd dist && shasum -a 256 JiboOrganizer_*.deb Organizer_2.0.1_source.zip > SHA256SUMS)
+      - name: Preserve build artifacts and diagnostics
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: JiboOrganizer-2.0.1-two-schemes-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            Organizer/dist/
+            Organizer/*-build.log
+            Organizer/*-verification.log
+            Organizer/core-tests.json
+            Organizer/toolchain.txt
+          if-no-files-found: warn
+          retention-days: 30
       - name: Publish exact verified packages
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          TAG="organizer-v2.0.0-test3-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --target "$(git rev-parse HEAD)" --title "季伯归类 2.0.0-test3 · 无根 / 隐根" --prerelease --notes "iOS 15.0–17.3.1. rootless and roothide, arm64 + modern arm64e. Built with pinned Theos and Apple Xcode. Includes static package and Apple signature verification; not device-runtime tested. Install only the matching scheme."
-      - uses: actions/upload-artifact@v4
-        if: success()
-        with:
-          name: JiboOrganizer-2.0.0-test3-two-schemes
-          path: Organizer/dist/
-          if-no-files-found: error
-          retention-days: 30
+          TAG="organizer-v2.0.1-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --target "$(git rev-parse HEAD)" --title "季伯归类 2.0.1 正式版 · 无根 / 隐根" --draft --notes-file RELEASE_NOTES.md
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease=false --latest
