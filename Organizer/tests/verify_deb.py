@@ -11,11 +11,17 @@ def test(ok,label):
     if not ok: raise AssertionError(label)
     checks.append(label)
 def run(*args):return subprocess.check_output(args,text=True).strip()
-info={k:run('dpkg-deb','-f',str(pkg),k) for k in ('Package','Version','Architecture','Depends')}
+info={k:run('dpkg-deb','-f',str(pkg),k) for k in ('Package','Version','Architecture','Depends','Conflicts')}
 test(info['Architecture']==expected_arch,'scheme package architecture')
 test(info['Package']=='com.jiboteng.prefsorganizer','upgrade package id')
-test(info['Version']=='2.0.0-test3','exact finalpackage version')
+test(info['Version']=='2.0.1','exact stable finalpackage version')
 test('firmware (<< 17.3.2)' in info['Depends'],'upper OS bound')
+test('firmware (>= 15.0)' in info['Depends'],'lower OS bound')
+test('mobilesubstrate | ellekit' in info['Depends'] and 'preferenceloader' in info['Depends'],'injection and PreferenceLoader dependencies')
+test('net.angelxwind.preferenceorganizer2' in info['Conflicts'],'conflicting organizer excluded')
+for old in ('2.0.0-test1','2.0.0-test2','2.0.0-test3'):
+    subprocess.run(['dpkg','--compare-versions',info['Version'],'gt',old],check=True)
+    test(True,'normal Debian upgrade from '+old)
 slices=[]
 with tempfile.TemporaryDirectory() as td:
     subprocess.run(['dpkg-deb','-x',str(pkg),td],check=True)
@@ -24,8 +30,11 @@ with tempfile.TemporaryDirectory() as td:
     test(lib.is_file(),'scheme tweak path')
     filter_=plistlib.loads(lib.with_suffix('.plist').read_bytes())
     test(filter_=={'Filter':{'Bundles':['com.apple.Preferences']}},'only Settings injection')
-    for size in ('icon.png','icon@2x.png','icon@3x.png'):
-        test((base/'Library/Application Support/JBOOrganizer'/size).is_file(),'resource '+size)
+    for size,expected in (('icon.png',29),('icon@2x.png',58),('icon@3x.png',87)):
+        image=base/'Library/Application Support/JBOOrganizer'/size
+        test(image.is_file(),'resource '+size)
+        png=image.read_bytes()
+        test(png[:8]==b'\x89PNG\r\n\x1a\n' and struct.unpack_from('>II',png,16)==(expected,expected),'PNG dimensions '+size)
     test(not list(pathlib.Path(td).rglob('*.entitlements')),'no entitlements file in payload')
     data=lib.read_bytes()
     test(data[:4]==b'\xca\xfe\xba\xbe','universal FAT Mach-O')
@@ -59,6 +68,13 @@ with tempfile.TemporaryDirectory() as td:
         test(minos==0x000f0000,'deployment target iOS 15.0')
         test(0x1d in commands,'embedded code signature present')
         test(any('Preferences.framework' in x for x in deps),'system Preferences framework linkage')
+        if scheme=='rootless':
+            test(any(x=='/var/jb/usr/lib/libsubstrate.dylib' for x in deps),'rootless substrate relocation')
+            test(not any('.jbroot/' in x or 'libroothide' in x for x in deps),'rootless has no roothide linkage')
+        else:
+            test(any(x=='@loader_path/.jbroot/usr/lib/libsubstrate.dylib' for x in deps),'roothide substrate relocation')
+            test(any(x=='@loader_path/.jbroot/usr/lib/libroothide.dylib' for x in deps),'roothide runtime dependency')
+            test(not any(x.startswith('/var/jb/') for x in deps),'roothide has no rootless absolute linkage')
         slices.append({'cpu_subtype':hex(sub),'minos':'15.0','dependencies':deps})
     test({s['cpu_subtype'] for s in slices}=={'0x0','0x80000002'},'real modern arm64e ABI subtype and arm64')
     subprocess.run(['lipo',str(lib),'-verify_arch','arm64','arm64e'],check=True)

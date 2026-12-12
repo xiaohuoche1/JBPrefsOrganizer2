@@ -2,7 +2,7 @@
 """Execute the actual portable C ordering used by JBOStore, plus source guardrails.
 Not an iOS runtime test. No device or private framework is loaded by this test.
 """
-import ctypes, json, os, pathlib, plistlib, random, subprocess, tempfile
+import ctypes, json, os, pathlib, plistlib, random, re, subprocess, tempfile
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 checks=0
 
@@ -40,8 +40,14 @@ filter_=plistlib.loads((ROOT/'JBOOrganizer.plist').read_bytes())
 check(filter_=={'Filter':{'Bundles':['com.apple.Preferences']}},'settings-only injection')
 tweak=(ROOT/'Sources/Tweak.xm').read_text()
 getter=tweak.split('- (NSMutableArray *)specifiers {',1)[1].split('\n}',1)[0]
-for forbidden in ('insert','remove','reload','setSpecifiers:','organizeSpecifiers:'):
-    check(forbidden not in getter.split('// No removal')[0],f'no root mutation {forbidden}')
+def root_mutations(text):
+    # Check the COMPLETE body, not just the prefix before its explanatory comment.
+    code=re.sub(r'/\*.*?\*/|//[^\n]*','',text,flags=re.S)
+    return [word for word in ('insert','remove','reload','setSpecifiers:','organizeSpecifiers:') if word in code]
+check(not root_mutations(getter),'no mutations anywhere in the root getter')
+for word in ('insert','remove','reload','setSpecifiers:','organizeSpecifiers:'):
+    check(word in root_mutations(getter.replace('return specs;',f'[specs {word}]; return specs;')),
+          'negative control: detects root mutation after comments '+word)
 check('tableHeaderView=header' in tweak,'top entry uses header, not extra table rows')
 for forbidden in ('numberOfRowsInSection:', 'numberOfSections', 'heightForHeaderInSection:', 'heightForFooterInSection:', 'estimatedHeightForHeaderInSection:', 'estimatedHeightForFooterInSection:', 'JBOConcealsRootSection', 'rectForSection:', 'rectForRowAtIndexPath:', 'layoutIfNeeded'):
     check(forbidden not in tweak,f'no root layout re-entry trigger {forbidden}')
@@ -70,6 +76,20 @@ for source in (ROOT/'Sources').glob('*'):
     text=source.read_text()
     for forbidden in ('NSURLSession','NSURLConnection','system(','posix_spawn','dlopen(','TCC.db'):
         check(forbidden not in text,f'no networking/exec/manual plugin loading: {source.name} {forbidden}')
+with tempfile.TemporaryDirectory() as td:
+    executable=pathlib.Path(td)/'test-layout'
+    subprocess.run([os.environ.get('CC','cc'),'-std=c11','-Wall','-Wextra','-Werror',
+        '-I'+str(ROOT/'Sources'),str(ROOT/'tests/test_layout.c'),'-lm','-o',str(executable)],check=True)
+    layout=json.loads(subprocess.check_output([str(executable)],text=True))
+    check(layout['status']=='PASS' and layout['geometry_cases']==468,'actual layout across widths, font sizes, safe areas and RTL')
+for needle in ('JBOEntryLayoutMake','desiredHeightForWidth:table.bounds.size.width',
+               'self.subtitleLabel.numberOfLines=0','self.subtitleLabel.adjustsFontForContentSizeCategory=YES',
+               'UIControlEventTouchCancel','UIAccessibilityTraitButton'):
+    check(needle in tweak,'entry appearance/accessibility guard '+needle)
+for needle in ('jboLayingOutHeader','UIColor.systemGroupedBackgroundColor',
+               'content.imageProperties.reservedLayoutSize','%lu 个插件 · %lu 个常用'):
+    check(needle in ui,'list appearance guard '+needle)
 control=(ROOT/'control').read_text()
+check('Version: 2.0.1\n' in control,'stable version newer than all test builds')
 check('firmware (>= 15.0)' in control and 'firmware (<< 17.3.2)' in control,'package firmware bounds')
-print(json.dumps({'status':'PASS','checks':checks,'ordering_fuzz_cases':2000,'scope':'native portable C + source guardrails, NOT iOS runtime'},ensure_ascii=False,indent=2))
+print(json.dumps({'status':'PASS','checks':checks,'ordering_fuzz_cases':2000,'geometry_cases':layout['geometry_cases'],'scope':'native portable C + source guardrails, NOT iOS runtime'},ensure_ascii=False,indent=2))

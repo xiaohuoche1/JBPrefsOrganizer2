@@ -43,6 +43,11 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
 @property (nonatomic, strong) UISegmentedControl *jboModes;
 @property (nonatomic, strong) UISearchController *jboSearch;
 @property (nonatomic, strong) UIView *jboHeader;
+@property (nonatomic, strong) UIView *jboOverview;
+@property (nonatomic, strong) UILabel *jboOverviewTitle;
+@property (nonatomic, strong) UILabel *jboSummary;
+@property (nonatomic, strong) UIImageView *jboOverviewIcon;
+@property (nonatomic) BOOL jboLayingOutHeader;
 @property (nonatomic, strong) UILabel *jboHint;
 @property (nonatomic, strong) UIBarButtonItem *jboEditButton;
 @property (nonatomic, strong) UIBarButtonItem *jboMoreButton;
@@ -62,7 +67,10 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
     self.jboTableView=[[UITableView alloc] initWithFrame:UIScreen.mainScreen.bounds style:UITableViewStyleInsetGrouped];
     self.jboTableView.dataSource=self; self.jboTableView.delegate=self;
     self.jboTableView.rowHeight=UITableViewAutomaticDimension;
-    self.jboTableView.estimatedRowHeight=52;
+    self.jboTableView.estimatedRowHeight=56;
+    self.jboTableView.backgroundColor=UIColor.systemGroupedBackgroundColor;
+    self.jboTableView.tintColor=UIColor.systemIndigoColor;
+    self.jboTableView.sectionHeaderTopPadding=8;
     self.view=self.jboTableView;
 }
 
@@ -100,6 +108,8 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.title = @"插件归类";
+    self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
+    self.navigationItem.backButtonTitle = @"归类";
     self.definesPresentationContext = YES;
     self.jboSearch = [[UISearchController alloc] initWithSearchResultsController:nil];
     self.jboSearch.searchResultsUpdater = self;
@@ -142,6 +152,7 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
 - (void)jboConfigureHeader {
     self.jboModes = [[UISegmentedControl alloc] initWithItems:@[@"常用", @"全部"]];
     self.jboModes.selectedSegmentIndex = self.jboShowingAll ? 1 : 0;
+    [self.jboModes setTitleTextAttributes:@{NSFontAttributeName:[UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline]} forState:UIControlStateNormal];
     self.jboModes.accessibilityLabel = @"插件列表范围";
     [self.jboModes addTarget:self action:@selector(jboModeChanged:) forControlEvents:UIControlEventValueChanged];
     self.jboHint = [[UILabel alloc] init];
@@ -149,7 +160,37 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
     self.jboHint.adjustsFontForContentSizeCategory = YES;
     self.jboHint.textColor = UIColor.secondaryLabelColor;
     self.jboHint.numberOfLines = 0;
-    self.jboHeader = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 320, 94)];
+    self.jboHint.textAlignment = NSTextAlignmentNatural;
+    self.jboHeader = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 320, 208)];
+    self.jboOverview = [UIView new];
+    self.jboOverview.backgroundColor = UIColor.secondarySystemGroupedBackgroundColor;
+    self.jboOverview.layer.cornerRadius = 18;
+    self.jboOverview.layer.cornerCurve = kCACornerCurveContinuous;
+    self.jboOverview.clipsToBounds = YES;
+    self.jboOverviewTitle = [UILabel new];
+    self.jboOverviewTitle.text = @"让设置井然有序";
+    self.jboOverviewTitle.font = [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
+    self.jboOverviewTitle.adjustsFontForContentSizeCategory = YES;
+    self.jboOverviewTitle.numberOfLines = 0;
+    self.jboOverviewTitle.textAlignment = NSTextAlignmentNatural;
+    self.jboOverviewTitle.accessibilityTraits |= UIAccessibilityTraitHeader;
+    self.jboSummary = [UILabel new];
+    self.jboSummary.font = [UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
+    self.jboSummary.adjustsFontForContentSizeCategory = YES;
+    self.jboSummary.textColor = UIColor.secondaryLabelColor;
+    self.jboSummary.numberOfLines = 0;
+    self.jboSummary.textAlignment = NSTextAlignmentNatural;
+    self.jboOverviewIcon = [[UIImageView alloc] initWithImage:[UIImage imageWithContentsOfFile:
+        JBOJBPath(@"/Library/Application Support/JBOOrganizer/icon@3x.png")]];
+    if (!self.jboOverviewIcon.image) self.jboOverviewIcon.image = [UIImage systemImageNamed:@"square.grid.2x2.fill"];
+    self.jboOverviewIcon.contentMode = UIViewContentModeScaleAspectFit;
+    self.jboOverviewIcon.tintColor = UIColor.systemIndigoColor;
+    self.jboOverviewIcon.layer.cornerRadius = 10;
+    self.jboOverviewIcon.layer.cornerCurve = kCACornerCurveContinuous;
+    self.jboOverviewIcon.clipsToBounds = YES;
+    for (UIView *child in @[self.jboOverviewIcon,self.jboOverviewTitle,self.jboSummary]) [self.jboOverview addSubview:child];
+    self.jboOverview.accessibilityElements = @[self.jboOverviewTitle,self.jboSummary];
+    [self.jboHeader addSubview:self.jboOverview];
     [self.jboHeader addSubview:self.jboModes];
     [self.jboHeader addSubview:self.jboHint];
     UITableView *table = [self jboTable];
@@ -167,20 +208,49 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
     UITableView *table = [self jboTable];
-    if (!self.jboHeader || table.bounds.size.width < 1) return;
+    if (!self.jboHeader || table.bounds.size.width < 1 || self.jboLayingOutHeader) return;
+    self.jboLayingOutHeader = YES;
     CGFloat width = table.bounds.size.width;
-    CGFloat left = MAX(16.0, table.safeAreaInsets.left + 16.0);
-    CGFloat right = MAX(16.0, table.safeAreaInsets.right + 16.0);
+    CGFloat left = MAX(20.0, table.safeAreaInsets.left + 16.0);
+    CGFloat right = MAX(20.0, table.safeAreaInsets.right + 16.0);
     CGFloat available = MAX(1, width - left - right);
-    CGFloat segmentHeight = MAX(32, self.jboModes.intrinsicContentSize.height);
-    self.jboModes.frame = CGRectMake(left, 10, available, segmentHeight);
-    CGFloat textHeight = ceil([self.jboHint sizeThatFits:CGSizeMake(available, CGFLOAT_MAX)].height);
-    self.jboHint.frame = CGRectMake(left, segmentHeight + 20, available, textHeight);
-    CGFloat height = segmentHeight + textHeight + 34;
+    BOOL rtl = self.view.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
+    CGFloat textWidth = MAX(1, available - 88);
+    CGFloat titleHeight = ceil([self.jboOverviewTitle sizeThatFits:CGSizeMake(textWidth, CGFLOAT_MAX)].height);
+    CGFloat summaryHeight = ceil([self.jboSummary sizeThatFits:CGSizeMake(textWidth, CGFLOAT_MAX)].height);
+    CGFloat bodyHeight = titleHeight + 5 + summaryHeight;
+    CGFloat cardHeight = MAX(88, bodyHeight + 32);
+    self.jboOverview.frame = CGRectMake(left, 8, available, cardHeight);
+    self.jboOverviewIcon.frame = CGRectMake(rtl ? available - 56 : 16, floor((cardHeight - 40) / 2), 40, 40);
+    CGFloat textX = rtl ? 16 : 72;
+    CGFloat textY = floor((cardHeight - bodyHeight) / 2);
+    self.jboOverviewTitle.frame = CGRectMake(textX, textY, textWidth, titleHeight);
+    self.jboSummary.frame = CGRectMake(textX, textY + titleHeight + 5, textWidth, summaryHeight);
+    UIFont *segmentFont = [UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
+    CGFloat segmentHeight = MAX(44, ceil(segmentFont.lineHeight + 14));
+    CGFloat segmentY = cardHeight + 24;
+    self.jboModes.frame = CGRectMake(left, segmentY, available, segmentHeight);
+    CGFloat hintWidth = MAX(1, available - 4);
+    CGFloat hintHeight = ceil([self.jboHint sizeThatFits:CGSizeMake(hintWidth, CGFLOAT_MAX)].height);
+    CGFloat hintY = segmentY + segmentHeight + 12;
+    self.jboHint.frame = CGRectMake(left + 2, hintY, hintWidth, hintHeight);
+    CGFloat height = hintY + hintHeight + 16;
     if (fabs(self.jboHeader.bounds.size.height - height) > 0.5 ||
         fabs(self.jboHeader.bounds.size.width - width) > 0.5) {
         self.jboHeader.frame = CGRectMake(0, 0, width, height);
         table.tableHeaderView = self.jboHeader;
+    }
+    self.jboLayingOutHeader = NO;
+}
+
+- (void)traitCollectionDidChange:(UITraitCollection *)previous {
+    [super traitCollectionDidChange:previous];
+    if (![previous.preferredContentSizeCategory isEqualToString:self.traitCollection.preferredContentSizeCategory]) {
+        self.jboHint.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+        self.jboOverviewTitle.font=[UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
+        self.jboSummary.font=[UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
+        [self.jboModes setTitleTextAttributes:@{NSFontAttributeName:[UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline]} forState:UIControlStateNormal];
+        if (self.isViewLoaded) [self.view setNeedsLayout];
     }
 }
 
@@ -227,9 +297,16 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
     self.jboEditButton.enabled = !searching && self.jboVisibleItems.count > 0;
     self.jboModes.enabled = !self.isEditing;
     self.jboMoreButton.enabled = !self.isEditing;
-    self.jboHint.text = searching ? @"搜索期间不能拖动排序；可按自定义名称或原名查找。" :
-        (self.isEditing ? @"拖动右侧手柄排序，仅影响当前列表；点「完成」结束。" :
-        @"点星标收藏；点「编辑」拖动排序。左滑或长按可改名称与图标。");
+    NSUInteger total = 0, favorites = 0;
+    JBOStore *store = [JBOStore sharedStore];
+    for (JBOItem *item in [JBOCatalog sharedCatalog].items) {
+        if (!item.key.length || !item.specifier || !item.nativeOwner) continue;
+        total++; if ([store isFavorite:item.key]) favorites++;
+    }
+    self.jboSummary.text = [NSString stringWithFormat:@"%lu 个插件 · %lu 个常用", (unsigned long)total, (unsigned long)favorites];
+    self.jboHint.text = searching ? [NSString stringWithFormat:@"找到 %lu 个结果；支持原名与自定义名称。", (unsigned long)self.jboVisibleItems.count] :
+        (self.isEditing ? @"拖动右侧手柄调整顺序，调整会自动保存。" :
+        @"点星标加入常用 · 左滑或长按编辑名称与图标");
     [self.view setNeedsLayout];
 }
 
@@ -251,7 +328,7 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
     UIView *empty = [[UIView alloc] init];
     UIImageView *image = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:
         (JBOUITrim(self.jboQuery).length ? @"magnifyingglass" : @"star")]];
-    image.tintColor = UIColor.tertiaryLabelColor;
+    image.tintColor = UIColor.systemIndigoColor;
     image.contentMode = UIViewContentModeScaleAspectFit;
     [image.heightAnchor constraintEqualToConstant:32].active = YES;
     UILabel *heading = [[UILabel alloc] init];
@@ -373,9 +450,13 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
     UIListContentConfiguration *content=[UIListContentConfiguration cellConfiguration];
     content.text=[self jboNameForItem:item];
     content.textProperties.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+    content.textProperties.numberOfLines=0;
+    content.directionalLayoutMargins=NSDirectionalEdgeInsetsMake(12,16,12,8);
+    content.imageToTextPadding=14;
     content.image=[[JBOStore sharedStore] iconForItem:item] ?: [UIImage systemImageNamed:@"puzzlepiece.extension.fill"];
-    content.imageProperties.maximumSize=CGSizeMake(30,30);
-    content.imageProperties.cornerRadius=6;
+    content.imageProperties.maximumSize=CGSizeMake(32,32);
+    content.imageProperties.reservedLayoutSize=CGSizeMake(32,32);
+    content.imageProperties.cornerRadius=8;
     cell.contentConfiguration=content;
     cell.accessoryView=nil; cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;
     [self jboDecorateCell:cell item:item];

@@ -1,6 +1,7 @@
 #import "JBOCore.h"
 #import "JBOListController.h"
 #import <objc/runtime.h>
+#import "JBOLayout.h"
 
 // A real tableHeaderView, NOT an injected specifier/section. Settings' asynchronous
 // providers retain every original row, index and count (including batch updates).
@@ -13,38 +14,74 @@
 @property(nonatomic, strong) UIImageView *chevron;
 @property(nonatomic) BOOL layingOut;
 - (instancetype)initWithOriginal:(UIView *)original target:(id)target;
-- (CGFloat)desiredHeight;
+- (CGFloat)desiredHeightForWidth:(CGFloat)width;
+- (JBOEntryLayout)entryLayoutForWidth:(CGFloat)width;
+- (void)refreshFonts;
 @end
 @implementation JBOHeader
 - (instancetype)initWithOriginal:(UIView *)original target:(id)target {
-    if ((self=[super initWithFrame:CGRectMake(0,0,390,96)])) {
+    if ((self=[super initWithFrame:CGRectMake(0,0,390,104)])) {
         self.backgroundColor=UIColor.clearColor; self.originalHeader=original;
         self.button=[UIControl new]; self.button.backgroundColor=UIColor.secondarySystemGroupedBackgroundColor;
-        self.button.layer.cornerRadius=12; self.button.clipsToBounds=YES;
+        self.button.layer.cornerRadius=18; self.button.layer.cornerCurve=kCACornerCurveContinuous;
+        self.button.clipsToBounds=YES;
         [self.button addTarget:target action:NSSelectorFromString(@"jboOpenOrganizer") forControlEvents:UIControlEventTouchUpInside];
+        [self.button addTarget:self action:@selector(pressBegan) forControlEvents:UIControlEventTouchDown|UIControlEventTouchDragEnter];
+        [self.button addTarget:self action:@selector(pressEnded) forControlEvents:UIControlEventTouchUpInside|UIControlEventTouchUpOutside|UIControlEventTouchCancel|UIControlEventTouchDragExit];
         self.button.isAccessibilityElement=YES; self.button.accessibilityLabel=@"插件归类";
         self.button.accessibilityHint=@"打开常用收藏、插件排序及名称图标编辑"; self.button.accessibilityTraits=UIAccessibilityTraitButton;
-        self.titleLabel=[UILabel new]; self.titleLabel.text=@"插件归类"; self.titleLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody]; self.titleLabel.adjustsFontForContentSizeCategory=YES;
-        self.subtitleLabel=[UILabel new]; self.subtitleLabel.text=@"常用收藏 · 拖动排序 · 名称与图标"; self.subtitleLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleCaption1]; self.subtitleLabel.textColor=UIColor.secondaryLabelColor;
+        self.titleLabel=[UILabel new]; self.titleLabel.text=@"插件归类";
+        self.titleLabel.adjustsFontForContentSizeCategory=YES; self.titleLabel.numberOfLines=0;
+        self.titleLabel.textColor=UIColor.labelColor; self.titleLabel.textAlignment=NSTextAlignmentNatural;
+        self.subtitleLabel=[UILabel new]; self.subtitleLabel.text=@"收藏、排序，让设置井然有序";
+        self.subtitleLabel.adjustsFontForContentSizeCategory=YES; self.subtitleLabel.numberOfLines=0;
+        self.subtitleLabel.textColor=UIColor.secondaryLabelColor; self.subtitleLabel.textAlignment=NSTextAlignmentNatural;
         self.iconView=[[UIImageView alloc] initWithImage:[UIImage imageWithContentsOfFile:JBOJBPath(@"/Library/Application Support/JBOOrganizer/icon@3x.png")]];
         if (!self.iconView.image) self.iconView.image=[UIImage systemImageNamed:@"square.grid.2x2.fill"];
-        self.iconView.contentMode=UIViewContentModeScaleAspectFit; self.iconView.layer.cornerRadius=7; self.iconView.clipsToBounds=YES;
+        self.iconView.tintColor=UIColor.systemIndigoColor;
+        self.iconView.contentMode=UIViewContentModeScaleAspectFit; self.iconView.layer.cornerRadius=10;
+        self.iconView.layer.cornerCurve=kCACornerCurveContinuous; self.iconView.clipsToBounds=YES;
         self.chevron=[[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"chevron.forward"]]; self.chevron.tintColor=UIColor.tertiaryLabelColor; self.chevron.contentMode=UIViewContentModeScaleAspectFit;
-        for (UIView *v in @[self.iconView,self.titleLabel,self.subtitleLabel,self.chevron]) { v.userInteractionEnabled=NO; [self.button addSubview:v]; }
+        for (UIView *v in @[self.iconView,self.titleLabel,self.subtitleLabel,self.chevron]) { v.userInteractionEnabled=NO; v.isAccessibilityElement=NO; [self.button addSubview:v]; }
+        [self refreshFonts];
         [self addSubview:self.button]; if (original) [self addSubview:original];
     }
     return self;
 }
-- (CGFloat)desiredHeight { return MAX(76,self.titleLabel.font.lineHeight+49)+16+(self.originalHeader ? self.originalHeader.frame.size.height : 0); }
+- (void)refreshFonts {
+    self.titleLabel.font=[[UIFontMetrics metricsForTextStyle:UIFontTextStyleHeadline]
+        scaledFontForFont:[UIFont systemFontOfSize:17 weight:UIFontWeightSemibold]
+        compatibleWithTraitCollection:self.traitCollection];
+    self.subtitleLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline compatibleWithTraitCollection:self.traitCollection];
+}
+- (void)pressBegan { self.button.backgroundColor=UIColor.tertiarySystemGroupedBackgroundColor; }
+- (void)pressEnded { self.button.backgroundColor=UIColor.secondarySystemGroupedBackgroundColor; }
+- (void)traitCollectionDidChange:(UITraitCollection *)previous {
+    [super traitCollectionDidChange:previous];
+    if (![previous.preferredContentSizeCategory isEqualToString:self.traitCollection.preferredContentSizeCategory]) [self refreshFonts];
+    [self setNeedsLayout];
+}
+- (JBOEntryLayout)entryLayoutForWidth:(CGFloat)width {
+    JBOEntryLayout layout=JBOEntryLayoutMake(width,self.safeAreaInsets.left,self.safeAreaInsets.right,1,1,
+        self.effectiveUserInterfaceLayoutDirection==UIUserInterfaceLayoutDirectionRightToLeft);
+    CGFloat titleHeight=[self.titleLabel sizeThatFits:CGSizeMake(layout.textWidth,CGFLOAT_MAX)].height;
+    CGFloat subtitleHeight=[self.subtitleLabel sizeThatFits:CGSizeMake(layout.textWidth,CGFLOAT_MAX)].height;
+    return JBOEntryLayoutMake(width,self.safeAreaInsets.left,self.safeAreaInsets.right,titleHeight,subtitleHeight,
+        self.effectiveUserInterfaceLayoutDirection==UIUserInterfaceLayoutDirectionRightToLeft);
+}
+- (CGFloat)desiredHeightForWidth:(CGFloat)width {
+    JBOEntryLayout layout=[self entryLayoutForWidth:width];
+    return layout.height+24+(self.originalHeader ? self.originalHeader.frame.size.height : 0);
+}
 - (void)layoutSubviews {
-    [super layoutSubviews]; CGFloat w=self.bounds.size.width,cardH=MAX(76,self.titleLabel.font.lineHeight+49);
-    self.button.frame=CGRectMake(16,8,MAX(0,w-32),cardH);
-    CGFloat bw=self.button.bounds.size.width;
-    self.iconView.frame=CGRectMake(14,(cardH-32)/2,32,32);
-    self.titleLabel.frame=CGRectMake(59,14,MAX(0,bw-94),self.titleLabel.font.lineHeight+3);
-    self.subtitleLabel.frame=CGRectMake(59,19+self.titleLabel.font.lineHeight,MAX(0,bw-94),22);
-    self.chevron.frame=CGRectMake(bw-28,(cardH-16)/2,9,16);
-    if (self.originalHeader) { CGRect f=self.originalHeader.frame; f.origin=CGPointMake(0,cardH+16); f.size.width=w; self.originalHeader.frame=f; }
+    [super layoutSubviews]; CGFloat w=self.bounds.size.width;
+    JBOEntryLayout layout=[self entryLayoutForWidth:w];
+    self.button.frame=CGRectMake(layout.x,8,layout.width,layout.height);
+    self.iconView.frame=CGRectMake(layout.iconX,layout.iconY,40,40);
+    self.titleLabel.frame=CGRectMake(layout.textX,layout.textY,layout.textWidth,layout.titleHeight);
+    self.subtitleLabel.frame=CGRectMake(layout.textX,layout.subtitleY,layout.textWidth,layout.subtitleHeight);
+    self.chevron.frame=CGRectMake(layout.chevronX,layout.chevronY,9,16);
+    if (self.originalHeader) { CGRect f=self.originalHeader.frame; f.origin=CGPointMake(0,layout.height+24); f.size.width=w; self.originalHeader.frame=f; }
 }
 @end
 
@@ -56,11 +93,11 @@ static UITableView *JBORootTable(PSListController *root) {
 }
 static void JBOInstallHeader(PSListController *root) {
     if (!NSThread.isMainThread || !root.isViewLoaded) return;
-    UITableView *table=JBORootTable(root); if (!table) return;
+    UITableView *table=JBORootTable(root); if (!table || table.bounds.size.width<1) return;
     JBOHeader *header=[table.tableHeaderView isKindOfClass:JBOHeader.class] ? (JBOHeader *)table.tableHeaderView : nil;
     if (!header) header=[[JBOHeader alloc] initWithOriginal:table.tableHeaderView target:root];
     if (header.layingOut) return; header.layingOut=YES;
-    CGFloat height=[header desiredHeight];
+    CGFloat height=[header desiredHeightForWidth:table.bounds.size.width];
     if (table.tableHeaderView!=header || fabs(header.frame.size.height-height)>0.5 || fabs(header.frame.size.width-table.bounds.size.width)>0.5) {
         header.frame=CGRectMake(0,0,table.bounds.size.width,height); table.tableHeaderView=header;
     }
