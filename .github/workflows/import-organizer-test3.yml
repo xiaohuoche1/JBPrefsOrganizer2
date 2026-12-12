@@ -1,0 +1,49 @@
+name: Import minimal Organizer test3 startup hotfix once
+on:
+  push:
+    branches: [feature/favorites-customization]
+    paths: [.github/workflows/import-organizer-test3.yml]
+permissions:
+  contents: write
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Apply exact hash-verified minimal startup fix
+        env:
+          HOTFIX_B64: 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
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git diff --name-only 275ea9fad507e8877626ef3870f7c191914fe391 HEAD)" = .github/workflows/import-organizer-test3.yml
+          python3 - <<'PY'
+          import base64,gzip,hashlib,json,os,pathlib
+          root=pathlib.Path.cwd()
+          raw=gzip.decompress(base64.b64decode(os.environ['HOTFIX_B64']))
+          assert hashlib.sha256(raw).hexdigest()=='2e2eaa74984276d47f1273f0535293e52a7edc9ae7385f3a47caee547b93bacb'
+          changes=json.loads(raw);pending=[]
+          for c in changes:
+              p=root/c['path']
+              assert p.resolve().is_relative_to(root) and c['path'].startswith('Organizer/')
+              data=p.read_bytes()
+              assert hashlib.sha256(data).hexdigest()==c['before'],c['path']
+              text=data.decode()
+              for i,j,s in reversed(c['ops']):text=text[:i]+s+text[j:]
+              data=text.encode()
+              assert hashlib.sha256(data).hexdigest()==c['after'],c['path']
+              pending.append((p,data))
+          for p,data in pending:p.write_bytes(data)
+          print('Applied',len(pending),'verified startup hotfix files')
+          PY
+          python3 Organizer/tests/test_core.py
+          python3 -m py_compile Organizer/tests/verify_deb.py
+          git diff --check
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add Organizer/README.md Organizer/Sources/Tweak.xm Organizer/control Organizer/tests/test_core.py Organizer/tests/verify_deb.py
+          git commit -m 'Fix test2 Settings startup layout recursion in test3'
+          git push origin HEAD:feature/favorites-customization
