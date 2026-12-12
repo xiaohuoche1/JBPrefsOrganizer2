@@ -1,0 +1,88 @@
+name: Build Organizer 2.0 - rootless and roothide
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/favorites-customization]
+    paths: [Organizer/**, .github/workflows/organizer-v2.yml]
+permissions:
+  contents: write
+concurrency:
+  group: organizer-v2-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: Organizer
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Import verified source snapshot once
+        working-directory: .
+        run: |
+          set -euo pipefail
+          if [ ! -f Organizer/Makefile ]; then
+            curl --fail --location --retry 3 'https://tmpfiles.org/dl/1797082639.64d20abbd3951a58/wXA2DAcgg3SV/organizer_2.0.0-test1_source.zip' -o /tmp/organizer-source.zip
+            echo 'f7da62004e18e7c5b55a76d43943f78db8276a34993c6606868d666c73bc1cea  /tmp/organizer-source.zip' | shasum -a 256 -c -
+            python3 -c 'import zipfile,pathlib; z=zipfile.ZipFile("/tmp/organizer-source.zip"); assert len(z.infolist())==20; assert all(p.filename.startswith("Organizer/") and ".." not in pathlib.PurePosixPath(p.filename).parts and not p.filename.startswith("/") and (p.external_attr>>16)&0o170000!=0o120000 for p in z.infolist()); assert not z.testzip(); z.extractall(".")'
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git add Organizer
+            git commit -m 'Add verified Organizer 2.0.0-test1 source snapshot'
+            git push origin HEAD:feature/favorites-customization
+          fi
+      - name: Install packaging tools
+        run: |
+          set -euo pipefail
+          brew install ldid dpkg make
+          echo "$(brew --prefix make)/libexec/gnubin" >> "$GITHUB_PATH"
+      - name: Pinned roothide Theos and Apple Xcode toolchain
+        run: |
+          set -euo pipefail
+          export THEOS="$HOME/theos"
+          git clone https://github.com/roothide/theos.git "$THEOS"
+          git -C "$THEOS" checkout 958fea4f779943505b15b93c88bb4db8d97b346d
+          git -C "$THEOS" submodule update --init --recursive --depth 1
+          SDK_PATH=$(xcrun --sdk iphoneos --show-sdk-path)
+          SDK_VER=$(xcrun --sdk iphoneos --show-sdk-version)
+          mkdir -p "$THEOS/sdks"
+          ln -sfn "$SDK_PATH" "$THEOS/sdks/iPhoneOS${SDK_VER}.sdk"
+          echo "THEOS=$THEOS" >> "$GITHUB_ENV"
+          xcodebuild -version
+          xcrun clang --version
+          git -C "$THEOS" submodule status --recursive > theos-submodules.txt
+      - name: Test the real portable sorting core and source guardrails
+        run: |
+          set -euo pipefail
+          python3 tests/test_core.py | tee core-tests.json
+      - name: Build the two user-requested schemes
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          make clean package THEOS_PACKAGE_SCHEME=rootless THEOS_PACKAGE_DEBUG=0
+          cp "$(find packages -name '*.deb' -type f | head -1)" dist/JiboOrganizer_2.0.0-test1_rootless.deb
+          rm -rf packages
+          make clean package THEOS_PACKAGE_SCHEME=roothide THEOS_PACKAGE_DEBUG=0
+          cp "$(find packages -name '*.deb' -type f | head -1)" dist/JiboOrganizer_2.0.0-test1_roothide.deb
+          python3 tests/verify_deb.py dist/JiboOrganizer_2.0.0-test1_rootless.deb rootless
+          python3 tests/verify_deb.py dist/JiboOrganizer_2.0.0-test1_roothide.deb roothide
+          shasum -a 256 dist/*.deb > dist/SHA256SUMS
+          cp core-tests.json theos-submodules.txt dist/
+          cp README.md dist/README.md
+          git rev-parse HEAD > dist/SOURCE_COMMIT
+      - name: Publish exact verified packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="organizer-v2.0.0-test1-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --target "$(git rev-parse HEAD)" --title "季伯归类 2.0.0-test1 · 无根 / 隐根" --prerelease --notes "iOS 15.0–17.3.1. rootless and roothide, arm64 + modern arm64e. Built with pinned Theos and Apple Xcode. Includes static package and Apple signature verification; not device-runtime tested. Install only the matching scheme."
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: JiboOrganizer-2.0.0-test1-two-schemes
+          path: Organizer/dist/
+          if-no-files-found: error
+          retention-days: 30
