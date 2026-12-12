@@ -43,6 +43,8 @@ getter=tweak.split('- (NSMutableArray *)specifiers {',1)[1].split('\n}',1)[0]
 for forbidden in ('insert','remove','reload','setSpecifiers:','organizeSpecifiers:'):
     check(forbidden not in getter.split('// No removal')[0],f'no root mutation {forbidden}')
 check('tableHeaderView=header' in tweak,'top entry uses header, not extra table rows')
+for forbidden in ('numberOfRowsInSection:', 'numberOfSections', 'heightForHeaderInSection:', 'heightForFooterInSection:', 'estimatedHeightForHeaderInSection:', 'estimatedHeightForFooterInSection:', 'JBOConcealsRootSection', 'rectForSection:', 'rectForRowAtIndexPath:', 'layoutIfNeeded'):
+    check(forbidden not in tweak,f'no root layout re-entry trigger {forbidden}')
 core=(ROOT/'Sources/JBOCore.m').read_text()
 check('NSDataWritingAtomic' in core,'atomic state save')
 check('JBOOrderIndices(' in core,'tested C core is actually called')

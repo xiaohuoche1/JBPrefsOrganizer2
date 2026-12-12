@@ -3,7 +3,7 @@
 Rejects wrong scheme paths, injected processes, fake/absent arm64e, debug versions,
 missing resources and invalid Apple codesign verification. Not a device test.
 """
-import hashlib,json,pathlib,plistlib,struct,subprocess,sys,tempfile
+import hashlib,json,pathlib,plistlib,re,struct,subprocess,sys,tempfile
 pkg=pathlib.Path(sys.argv[1]).resolve();scheme=sys.argv[2]
 expected_arch={'rootless':'iphoneos-arm64','roothide':'iphoneos-arm64e'}[scheme]
 checks=[]
@@ -14,7 +14,7 @@ def run(*args):return subprocess.check_output(args,text=True).strip()
 info={k:run('dpkg-deb','-f',str(pkg),k) for k in ('Package','Version','Architecture','Depends')}
 test(info['Architecture']==expected_arch,'scheme package architecture')
 test(info['Package']=='com.jiboteng.prefsorganizer','upgrade package id')
-test(info['Version']=='2.0.0-test2','exact finalpackage version')
+test(info['Version']=='2.0.0-test3','exact finalpackage version')
 test('firmware (<< 17.3.2)' in info['Depends'],'upper OS bound')
 slices=[]
 with tempfile.TemporaryDirectory() as td:
@@ -38,6 +38,10 @@ with tempfile.TemporaryDirectory() as td:
         test(header[0]==0xfeedfacf,'64-bit Mach-O magic')
         test(cpu==header[1] and sub==header[2],'FAT and thin cpu subtype agree')
         test(cpu==0x100000c,'ARM64 CPU type')
+        for selector in (b'numberOfRowsInSection:', b'tableView:heightForHeaderInSection:', b'tableView:heightForFooterInSection:'):
+            # Full data-source selectors such as tableView:numberOfRowsInSection:
+            # remain valid. A direct UITableView row-count selector must be absent.
+            test(not re.search(rb'(?:^|\x00)'+re.escape(selector)+rb'\x00',thin), 'no root section layout selector '+selector.decode())
         commands=[];deps=[];minos=None;pos=32
         for _ in range(header[4]):
             cmd,cmdsize=struct.unpack_from('<II',thin,pos);test(cmdsize>=8,'valid load command size')

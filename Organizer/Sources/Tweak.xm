@@ -71,13 +71,9 @@ static BOOL JBOConcealsRootRow(PSListController *root, NSIndexPath *path) {
     if (!path) return NO;
     return [[JBOCatalog sharedCatalog] isConcealedSpecifier:[root specifierAtIndexPath:path]];
 }
-static BOOL JBOConcealsRootSection(PSListController *root, UITableView *table, NSInteger section) {
-    NSInteger rows=[table numberOfRowsInSection:section];
-    if (rows<1) return NO;
-    for (NSInteger row=0; row<rows; row++)
-        if (!JBOConcealsRootRow(root,[NSIndexPath indexPathForRow:row inSection:section])) return NO;
-    return YES;
-}
+// Never query UITableView row counts or section geometry from layout delegates.
+// test2 did so while computing header heights and re-entered UIKit indefinitely.
+// Keep native section spacing; only individual captured plugin rows are hidden.
 
 %group JBONativeIdentity
 %hook PSListController
@@ -112,14 +108,6 @@ static BOOL JBOConcealsRootSection(PSListController *root, UITableView *table, N
     BOOL concealed=JBOConcealsRootRow((PSListController *)self,path);
     cell.hidden=concealed; cell.accessibilityElementsHidden=concealed;
     return cell;
-}
-- (CGFloat)tableView:(UITableView *)table heightForHeaderInSection:(NSInteger)section {
-    if (JBOConcealsRootSection((PSListController *)self,table,section)) return CGFLOAT_MIN;
-    return %orig;
-}
-- (CGFloat)tableView:(UITableView *)table heightForFooterInSection:(NSInteger)section {
-    if (JBOConcealsRootSection((PSListController *)self,table,section)) return CGFLOAT_MIN;
-    return %orig;
 }
 - (void)viewDidLoad { %orig; JBOInstallHeader((PSListController *)self); }
 - (void)viewWillAppear:(BOOL)animated { %orig; JBOInstallHeader((PSListController *)self); }
