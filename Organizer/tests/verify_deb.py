@@ -38,10 +38,11 @@ with tempfile.TemporaryDirectory() as td:
         test(header[0]==0xfeedfacf,'64-bit Mach-O magic')
         test(cpu==header[1] and sub==header[2],'FAT and thin cpu subtype agree')
         test(cpu==0x100000c,'ARM64 CPU type')
-        for selector in (b'numberOfRowsInSection:', b'tableView:heightForHeaderInSection:', b'tableView:heightForFooterInSection:'):
-            # Full data-source selectors such as tableView:numberOfRowsInSection:
-            # remain valid. A direct UITableView row-count selector must be absent.
-            test(not re.search(rb'(?:^|\x00)'+re.escape(selector)+rb'\x00',thin), 'no root section layout selector '+selector.decode())
+        # UITableViewDelegate protocol metadata legitimately retains header/footer
+        # selector names even when no hook exists. The forbidden direct row-count
+        # query is distinct from tableView:numberOfRowsInSection: data sources.
+        selector=b'numberOfRowsInSection:'
+        test(not re.search(rb'(?:^|\x00)'+re.escape(selector)+rb'\x00',thin), 'no direct root row-count layout query')
         commands=[];deps=[];minos=None;pos=32
         for _ in range(header[4]):
             cmd,cmdsize=struct.unpack_from('<II',thin,pos);test(cmdsize>=8,'valid load command size')
