@@ -56,7 +56,7 @@ with tempfile.TemporaryDirectory() as td:
         test(any('Preferences.framework' in x for x in deps),'system Preferences framework linkage')
         slices.append({'cpu_subtype':hex(sub),'minos':'15.0','dependencies':deps})
     test({s['cpu_subtype'] for s in slices}=={'0x0','0x80000002'},'real modern arm64e ABI subtype and arm64')
-    subprocess.run(['lipo','-verify_arch','arm64','arm64e',str(lib)],check=True)
+    subprocess.run(['lipo',str(lib),'-verify_arch','arm64','arm64e'],check=True)
     subprocess.run(['codesign','--verify','--strict','--verbose=2',str(lib)],check=True)
     test(True,'Apple codesign static verification')
 report={'status':'PASS_STATIC_NOT_RUNTIME','scheme':scheme,'package':pkg.name,'bytes':pkg.stat().st_size,'sha256':hashlib.sha256(pkg.read_bytes()).hexdigest(),'control':info,'slices':slices,'checks':checks,'device_tested':False}
