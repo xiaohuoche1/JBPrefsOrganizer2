@@ -1,0 +1,63 @@
+=== roothide-build.log ===
+[0;36m==> [1;39mCleaning…[m
+[1;31m> [1;3;39mMaking all for tweak JBOOrganizer…[m
+[0;31m==> [1;39mPreprocessing Sources/Tweak.xm…[m
+[0;31m==> [1;39mPreprocessing Sources/Tweak.xm…[m
+[0;32m==> [1;39mCompiling Sources/JBOCore.m (arm64e)…[m
+[0;32m==> [1;39mCompiling Sources/JBOListController.m (arm64)…[m
+[0;32m==> [1;39mCompiling Sources/JBOCore.m (arm64)…[m
+[0;32m==> [1;39mCompiling Sources/JBOOrder.c (arm64)…[m
+[0;32m==> [1;39mCompiling Sources/JBOListController.m (arm64e)…[m
+[0;32m==> [1;39mCompiling Sources/JBOItemEditor.m (arm64)…[m
+[0;32m==> [1;39mCompiling Sources/JBOOrder.c (arm64e)…[m
+[0;32m==> [1;39mCompiling Sources/JBOItemEditor.m (arm64e)…[m
+[0;32m==> [1;39mCompiling Sources/Tweak.xm (arm64)…[m
+[0;33m==> [1;39mLinking tweak JBOOrganizer (arm64)…[m
+ld: warning: -multiply_defined is obsolete
+[0;34m==> [1;39mGenerating debug symbols for JBOOrganizer…[m
+[0;34m==> [1;39mStripping JBOOrganizer (arm64)…[m
+[0;32m==> [1;39mCompiling Sources/Tweak.xm (arm64e)…[m
+[0;33m==> [1;39mLinking tweak JBOOrganizer (arm64e)…[m
+ld: warning: -multiply_defined is obsolete
+[0;34m==> [1;39mGenerating debug symbols for JBOOrganizer…[m
+[0;34m==> [1;39mStripping JBOOrganizer (arm64e)…[m
+[0;34m==> [1;39mMerging tweak JBOOrganizer…[m
+[0;34m==> [1;39mSigning JBOOrganizer…[m
+[1;31m> [1;3;39mMaking stage for tweak JBOOrganizer…[m
+dm.pl: building package `com.jiboteng.prefsorganizer:iphoneos-arm64e' in `./packages/com.jiboteng.prefsorganizer_2.0.0-test3_iphoneos-arm64e.deb'
+=== rootless-build.log ===
+[0;36m==> [1;39mCleaning…[m
+[1;31m> [1;3;39mMaking all for tweak JBOOrganizer…[m
+[0;31m==> [1;39mPreprocessing Sources/Tweak.xm…[m
+[0;31m==> [1;39mPreprocessing Sources/Tweak.xm…[m
+[0;32m==> [1;39mCompiling Sources/JBOListController.m (arm64)…[m
+[0;32m==> [1;39mCompiling Sources/JBOCore.m (arm64e)…[m
+[0;32m==> [1;39mCompiling Sources/JBOCore.m (arm64)…[m
+[0;32m==> [1;39mCompiling Sources/JBOOrder.c (arm64)…[m
+[0;32m==> [1;39mCompiling Sources/JBOListController.m (arm64e)…[m
+[0;32m==> [1;39mCompiling Sources/JBOItemEditor.m (arm64)…[m
+[0;32m==> [1;39mCompiling Sources/JBOItemEditor.m (arm64e)…[m
+[0;32m==> [1;39mCompiling Sources/JBOOrder.c (arm64e)…[m
+[0;32m==> [1;39mCompiling Sources/Tweak.xm (arm64)…[m
+[0;33m==> [1;39mLinking tweak JBOOrganizer (arm64)…[m
+ld: warning: -multiply_defined is obsolete
+[0;34m==> [1;39mGenerating debug symbols for JBOOrganizer…[m
+[0;34m==> [1;39mStripping JBOOrganizer (arm64)…[m
+[0;32m==> [1;39mCompiling Sources/Tweak.xm (arm64e)…[m
+[0;33m==> [1;39mLinking tweak JBOOrganizer (arm64e)…[m
+ld: warning: -multiply_defined is obsolete
+[0;34m==> [1;39mGenerating debug symbols for JBOOrganizer…[m
+[0;34m==> [1;39mStripping JBOOrganizer (arm64e)…[m
+[0;34m==> [1;39mMerging tweak JBOOrganizer…[m
+[0;34m==> [1;39mSigning JBOOrganizer…[m
+[1;31m> [1;3;39mMaking stage for tweak JBOOrganizer…[m
+dm.pl: building package `com.jiboteng.prefsorganizer:iphoneos-arm64' in `./packages/com.jiboteng.prefsorganizer_2.0.0-test3_iphoneos-arm64.deb'
+=== rootless-verification.log ===
+Traceback (most recent call last):
+  File "/Users/runner/work/JBPrefsOrganizer2/JBPrefsOrganizer2/Organizer/tests/verify_deb.py", line 44, in <module>
+    test(not re.search(rb'(?:^|\x00)'+re.escape(selector)+rb'\x00',thin), 'no root section layout selector '+selector.decode())
+    ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/runner/work/JBPrefsOrganizer2/JBPrefsOrganizer2/Organizer/tests/verify_deb.py", line 11, in test
+    if not ok: raise AssertionError(label)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: no root section layout selector tableView:heightForHeaderInSection:
