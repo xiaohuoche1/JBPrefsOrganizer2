@@ -7,4 +7,5 @@
  exports:
    - targets: [ arm64-ios, arm64e-ios ]
      objc-classes: [ PSListController, PSSpecifier, PSViewController, PSTableCell ]
+     objc-ivars: [ PSListController._specifiers ]
 ...
