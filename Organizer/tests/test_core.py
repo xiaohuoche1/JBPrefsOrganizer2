@@ -46,7 +46,21 @@ check('tableHeaderView=header' in tweak,'top entry uses header, not extra table 
 core=(ROOT/'Sources/JBOCore.m').read_text()
 check('NSDataWritingAtomic' in core,'atomic state save')
 check('JBOOrderIndices(' in core,'tested C core is actually called')
-check('specifiersFromEntry:' in core,'native PreferenceLoader lazy/inline handling')
+check('captureNativeSpecifiers:' in core and 'return specifiers;' in core,'catalog records original native objects without rebuilding')
+check('factory specifiersFromEntry:' not in core,'catalog never invokes side-effectful native factory')
+ui=(ROOT/'Sources/JBOListController.m').read_text()
+header=(ROOT/'Sources/JBOListController.h').read_text()
+check('@interface JBOListController : PSViewController' in header,'organizer has no PSListController destructor path')
+for forbidden in ('_specifiers','jboVisibleSpecifiers','JBOCloneLinkSpecifier','refreshForController:', 'super tableView:'):
+    check(forbidden not in ui,f'plain UIKit rendering excludes {forbidden}')
+check('UITableViewDataSource' in ui and 'UITableViewDelegate' in ui,'plain UIKit data source')
+check('[owner indexPathForSpecifier:item.specifier]' in ui,'select original registered row')
+check('[owner tableView:nativeTable didSelectRowAtIndexPath:nativePath]' in ui,'route selection to real native owner exactly once')
+check('cell.hidden=concealed' in tweak and 'cell.accessibilityElementsHidden=concealed' in tweak,'conceal captured root display only')
+check('return native;' in tweak,'PreferenceLoader factory output is never emptied')
+check('pl_alternatePlistName' not in core,'remove invalid alternate-plist metadata key')
+check('@"com.jiboteng.prefsorganizer.v2"' in core and '@"State.plist"' in core,'preserve v2 persisted state location')
+check('objc_setAssociatedObject' in core and 'JBOOriginIdentityKey' in core,'stable identity stored without changing specifier properties')
 for source in (ROOT/'Sources').glob('*'):
     if source.suffix not in ('.m','.xm','.c','.h'):continue
     text=source.read_text()
