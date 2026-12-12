@@ -1,0 +1,327 @@
+#import "JBOCore.h"
+#import "JBOOrder.h"
+#import <stdlib.h>
+#import <objc/runtime.h>
+#import <CommonCrypto/CommonDigest.h>
+#import <ImageIO/ImageIO.h>
+#import <ImageIO/ImageIO.h>
+#if defined(JBO_ROOTHIDE)
+#import <roothide.h>
+#endif
+
+NSString *const JBOCatalogDidChangeNotification = @"JBOCatalogDidChangeNotification";
+NSString *const JBOStoreDidChangeNotification = @"JBOStoreDidChangeNotification";
+
+NSString *JBOJBPath(NSString *path) {
+#if defined(JBO_ROOTHIDE)
+    return jbroot(path);
+#elif defined(JBO_ROOTLESS)
+    return [@"/var/jb" stringByAppendingString:path];
+#else
+    return path;
+#endif
+}
+static NSString *JBOString(id value) { return [value isKindOfClass:NSString.class] ? value : @""; }
+static NSString *JBOHash(NSString *text) {
+    NSData *data = [text dataUsingEncoding:NSUTF8StringEncoding];
+    unsigned char digest[CC_SHA256_DIGEST_LENGTH];
+    CC_SHA256(data.bytes, (CC_LONG)data.length, digest);
+    NSMutableString *s = [NSMutableString string];
+    for (NSUInteger i=0; i<sizeof(digest); i++) [s appendFormat:@"%02x", digest[i]];
+    return s;
+}
+@interface PSSpecifier (JBOClone)
++ (instancetype)specifierWithSpecifier:(PSSpecifier *)source;
+@end
+PSSpecifier *JBOCloneLinkSpecifier(PSSpecifier *s) {
+    if (![s isKindOfClass:PSSpecifier.class] || s.cellType != PSLinkCell || ![PSSpecifier respondsToSelector:@selector(specifierWithSpecifier:)]) return nil;
+    PSSpecifier *c=[PSSpecifier specifierWithSpecifier:s];
+    if (!c || c==s) return nil;
+    c.properties = [s.properties mutableCopy] ?: [NSMutableDictionary dictionary];
+    [c removePropertyForKey:@"cellObject"];
+    return c;
+}
+@implementation JBOItem
+@end
+
+static NSArray<NSString *> *JBOUniqueStrings(id value) {
+    if (![value isKindOfClass:NSArray.class]) return @[];
+    NSMutableOrderedSet *set = [NSMutableOrderedSet orderedSet];
+    for (id key in value) if ([key isKindOfClass:NSString.class] && [key length] > 0 && [key length] <= 512) [set addObject:key];
+    return set.array;
+}
+@interface JBOStore ()
+@property(nonatomic, strong) NSMutableDictionary *state;
+@property(nonatomic, copy) NSString *statePath;
+@end
+@implementation JBOStore
++ (instancetype)sharedStore { static JBOStore *s; static dispatch_once_t once; dispatch_once(&once, ^{ s=[self new]; }); return s; }
+- (instancetype)init {
+    if ((self=[super init])) {
+        NSString *base = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES).firstObject;
+        _statePath = [[base stringByAppendingPathComponent:@"com.jiboteng.prefsorganizer.v2"] stringByAppendingPathComponent:@"State.plist"];
+        NSDictionary *saved = [NSDictionary dictionaryWithContentsOfFile:_statePath];
+        _state = [@{@"schema":@2, @"favorites":JBOUniqueStrings(saved[@"favorites"]), @"order":JBOUniqueStrings(saved[@"order"])} mutableCopy];
+        for (NSString *kind in @[@"names", @"icons"]) {
+            NSDictionary *raw = [saved[kind] isKindOfClass:NSDictionary.class] ? saved[kind] : @{};
+            NSMutableDictionary *valid = [NSMutableDictionary dictionary];
+            for (id key in raw) {
+                id v = raw[key];
+                if (![key isKindOfClass:NSString.class] || [key length]>512) continue;
+                if ([kind isEqual:@"names"] && [v isKindOfClass:NSString.class] && [v length]>0 && [v length]<=80) valid[key]=v;
+                if ([kind isEqual:@"icons"] && [v isKindOfClass:NSData.class] && [v length]<=524288) valid[key]=v;
+            }
+            _state[kind]=valid;
+        }
+    }
+    return self;
+}
+- (BOOL)commit:(NSMutableDictionary *)next {
+    NSAssert(NSThread.isMainThread, @"Store mutations are main-thread only");
+    NSString *folder = self.statePath.stringByDeletingLastPathComponent;
+    NSError *error = nil;
+    if (![[NSFileManager defaultManager] createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:&error]) return NO;
+    NSData *data=[NSPropertyListSerialization dataWithPropertyList:next format:NSPropertyListBinaryFormat_v1_0 options:0 error:&error];
+    if (!data || ![data writeToFile:self.statePath options:NSDataWritingAtomic error:&error]) return NO;
+    self.state=next;
+    [[NSNotificationCenter defaultCenter] postNotificationName:JBOStoreDidChangeNotification object:self];
+    return YES;
+}
+- (NSArray<NSString *> *)favoriteKeys { return [self.state[@"favorites"] copy] ?: @[]; }
+- (BOOL)isFavorite:(NSString *)key { return [[self favoriteKeys] containsObject:key]; }
+- (BOOL)setFavorite:(BOOL)favorite forKey:(NSString *)key {
+    if (!key.length) return NO;
+    NSMutableDictionary *next=[self.state mutableCopy];
+    NSMutableArray *keys=[[self favoriteKeys] mutableCopy];
+    [keys removeObject:key];
+    if (favorite) [keys addObject:key];
+    next[@"favorites"]=keys;
+    return [self commit:next];
+}
+- (NSArray<JBOItem *> *)orderedItems:(NSArray<JBOItem *> *)items favoritesOnly:(BOOL)only {
+    NSArray *order = only ? self.state[@"favorites"] : self.state[@"order"];
+    NSArray<JBOItem *> *sorted=[items sortedArrayUsingComparator:^NSComparisonResult(JBOItem *a, JBOItem *b) { NSComparisonResult c=[a.originalName localizedStandardCompare:b.originalName]; return c==NSOrderedSame ? [a.key compare:b.key] : c; }];
+    size_t n=sorted.count,m=order.count;
+    const char **ids=calloc(MAX(n,1),sizeof(char *)),**preferred=calloc(MAX(m,1),sizeof(char *));
+    size_t *indices=calloc(MAX(n,1),sizeof(size_t));
+    if (!ids || !preferred || !indices) { free(ids); free(preferred); free(indices); return @[]; }
+    for (size_t i=0;i<n;i++) ids[i]=sorted[i].key.UTF8String;
+    for (size_t i=0;i<m;i++) preferred[i]=[order[i] UTF8String];
+    size_t count=JBOOrderIndices(ids,n,preferred,m,only,indices);
+    NSMutableArray *result=[NSMutableArray arrayWithCapacity:count];
+    for (size_t i=0;i<count;i++) [result addObject:sorted[indices[i]]];
+    free(ids); free(preferred); free(indices); return result;
+}
+- (BOOL)saveOrder:(NSArray<NSString *> *)keys favoritesOnly:(BOOL)only {
+    NSArray *unique=JBOUniqueStrings(keys);
+    NSMutableArray *merged=[unique mutableCopy];
+    NSArray *previous=self.state[only ? @"favorites" : @"order"];
+    // Uninstalled or temporarily undiscovered items keep their saved positions after visible rows.
+    for (NSString *key in previous) if (![merged containsObject:key]) [merged addObject:key];
+    if (only) for (NSString *key in unique) if (![previous containsObject:key]) return NO;
+    NSMutableDictionary *next=[self.state mutableCopy]; next[only ? @"favorites" : @"order"]=merged;
+    return [self commit:next];
+}
+- (NSString *)displayNameForItem:(JBOItem *)item { return self.state[@"names"][item.key] ?: item.originalName; }
+- (UIImage *)iconForItem:(JBOItem *)item {
+    NSData *data=self.state[@"icons"][item.key];
+    UIImage *image=data ? [UIImage imageWithData:data scale:3] : nil;
+    return image ?: item.originalIcon ?: [UIImage systemImageNamed:@"puzzlepiece.extension.fill"];
+}
+- (BOOL)setCustomName:(NSString *)name forKey:(NSString *)key {
+    NSString *clean=[name stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (!key.length || clean.length>80) return NO;
+    NSMutableDictionary *next=[self.state mutableCopy], *names=[self.state[@"names"] mutableCopy];
+    if (clean.length) names[key]=clean; else [names removeObjectForKey:key];
+    next[@"names"]=names; return [self commit:next];
+}
+- (BOOL)setIconData:(NSData *)data forKey:(NSString *)key {
+    if (!key.length || data.length>524288) return NO;
+    if (data) {
+        CGImageSourceRef src=CGImageSourceCreateWithData((__bridge CFDataRef)data,NULL);
+        if (!src) return NO;
+        NSDictionary *props=CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(src,0,NULL)); CFRelease(src);
+        NSUInteger w=[props[(id)kCGImagePropertyPixelWidth] unsignedIntegerValue],h=[props[(id)kCGImagePropertyPixelHeight] unsignedIntegerValue];
+        if (!w || !h || w>512 || h>512) return NO;
+    }
+    NSMutableDictionary *next=[self.state mutableCopy],*icons=[self.state[@"icons"] mutableCopy];
+    if (data) icons[key]=data; else [icons removeObjectForKey:key]; next[@"icons"]=icons; return [self commit:next];
+}
+- (BOOL)saveName:(NSString *)name favorite:(BOOL)favorite iconData:(NSData *)data updateIcon:(BOOL)updateIcon forKey:(NSString *)key {
+    if (!key.length) return NO;
+    NSString *clean=[name ?: @"" stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (clean.length>80 || data.length>524288) return NO;
+    if (updateIcon && data.length) { UIImage *image=[UIImage imageWithData:data]; if (!image || image.size.width>256 || image.size.height>256) return NO; }
+    NSMutableDictionary *next=[self.state mutableCopy],*names=[next[@"names"] mutableCopy],*icons=[next[@"icons"] mutableCopy];
+    if (clean.length) names[key]=clean; else [names removeObjectForKey:key];
+    if (updateIcon) { if (data.length) icons[key]=data; else [icons removeObjectForKey:key]; }
+    NSMutableArray *favorites=[next[@"favorites"] mutableCopy]; [favorites removeObject:key];
+    // Preserve existing position if the item stays favorite.
+    if (favorite) { NSUInteger position=[self.state[@"favorites"] indexOfObject:key]; [favorites insertObject:key atIndex:position==NSNotFound ? favorites.count : MIN(position,favorites.count)]; }
+    next[@"names"]=names; next[@"icons"]=icons; next[@"favorites"]=favorites;
+    return [self commit:next];
+}
+- (BOOL)resetItem:(NSString *)key {
+    NSMutableDictionary *next=[self.state mutableCopy];
+    for (NSString *kind in @[@"names",@"icons"]) { NSMutableDictionary *d=[self.state[kind] mutableCopy]; [d removeObjectForKey:key]; next[kind]=d; }
+    return [self commit:next];
+}
+- (BOOL)resetAll { return [self commit:[@{@"schema":@2,@"favorites":@[],@"order":@[],@"names":@{},@"icons":@{}} mutableCopy]]; }
+@end
+
+// PreferenceLoader supplies this API; it keeps lazy bundle loading and inline panes native.
+@interface PSListController (JBOFactory)
+- (NSArray *)specifiersFromEntry:(NSDictionary *)entry sourcePreferenceLoaderBundlePath:(NSString *)source title:(NSString *)title;
+@end
+@interface PSSpecifier (JBOFilter)
++ (BOOL)environmentPassesPreferenceLoaderFilter:(NSDictionary *)filter;
+@end
+@interface JBOCatalog ()
+@property(nonatomic, copy) NSArray *rootSnapshot;
+@property(nonatomic, copy) NSArray<JBOItem *> *catalogItems;
+@property(nonatomic, weak) PSListController *factory;
+@end
+
+static NSString *JBOBundleName(PSSpecifier *s) {
+    NSString *path=@"";
+    for (NSString *key in @[@"lazy-bundle",@"bundle",@"bundlePath"]) {
+        id value=[s propertyForKey:key];
+        path=[value isKindOfClass:NSBundle.class] ? [value bundlePath] : JBOString(value);
+        if (path.length) break;
+    }
+    return [path.lastPathComponent stringByDeletingPathExtension];
+}
+static BOOL JBOIsPreferenceBundlePath(NSString *path) {
+    if (!path.length) return NO;
+    NSString *normal=path.stringByStandardizingPath.stringByResolvingSymlinksInPath;
+    for (NSString *base in @[JBOJBPath(@"/Library/PreferenceBundles"),@"/Library/PreferenceBundles"]) {
+        NSString *prefix=[base.stringByResolvingSymlinksInPath stringByAppendingString:@"/"];
+        if ([normal hasPrefix:prefix]) return YES;
+    }
+    return NO;
+}
+static BOOL JBOIsTweak(PSSpecifier *s, NSSet *registeredBundles) {
+    if (![s isKindOfClass:PSSpecifier.class] || s.cellType!=PSLinkCell) return NO;
+    NSString *bundle=JBOBundleName(s);
+    if ([bundle isEqual:@"POPreferences"] || [bundle hasPrefix:@"JBPrefsOrganizer"]) return NO;
+    if ([registeredBundles containsObject:bundle]) return YES;
+    for (NSString *key in @[@"lazy-bundle",@"bundle",@"bundlePath",@"path",@"pl_bundle"]) {
+        id v=[s propertyForKey:key]; NSString *p=[v isKindOfClass:NSBundle.class] ? [v bundlePath] : JBOString(v);
+        if (JBOIsPreferenceBundlePath(p)) return YES;
+    }
+    Class cls=s.detailControllerClass;
+    if (cls && JBOIsPreferenceBundlePath([NSBundle bundleForClass:cls].bundlePath)) return YES;
+    return NO;
+}
+static NSString *JBONativeSignature(PSSpecifier *s) {
+    id b=[s propertyForKey:@"pl_bundle"];
+    NSString *path=[b isKindOfClass:NSBundle.class] ? [b bundlePath] : JBOString(b);
+    NSString *plist=JBOString([s propertyForKey:@"pl_alternatePlistName"]);
+    return [NSString stringWithFormat:@"%@|%@|%@|%@|%@",JBOBundleName(s),path.stringByResolvingSymlinksInPath ?: @"",plist,s.identifier ?: @"",s.name ?: @""];
+}
+static UIImage *JBOReadOriginalIcon(PSSpecifier *s) {
+    id image=[s propertyForKey:@"iconImage"];
+    if ([image isKindOfClass:UIImage.class]) return image;
+    image=[s propertyForKey:@"icon"];
+    if ([image isKindOfClass:UIImage.class]) return image;
+    NSString *name=JBOString(image); if (!name.length) return nil;
+    NSMutableArray *bundles=[NSMutableArray array];
+    for (NSString *key in @[@"pl_bundle",@"lazy-bundle",@"bundlePath",@"bundle"]) {
+        id v=[s propertyForKey:key]; NSBundle *b=nil;
+        if ([v isKindOfClass:NSBundle.class]) b=v;
+        else if (JBOString(v).length && [v isAbsolutePath]) b=[NSBundle bundleWithPath:v];
+        else if (JBOString(v).length && [key isEqual:@"bundle"]) b=[NSBundle bundleWithPath:JBOJBPath([NSString stringWithFormat:@"/Library/PreferenceBundles/%@.bundle",v])];
+        if (b) [bundles addObject:b];
+    }
+    NSMutableArray *paths=[NSMutableArray array];
+    if (name.isAbsolutePath) { [paths addObject:name]; [paths addObject:JBOJBPath(name)]; }
+    else for (NSBundle *b in bundles) {
+        NSString *path=[b pathForResource:name ofType:nil]; if (path) [paths addObject:path];
+        if (!name.pathExtension.length) { path=[b pathForResource:name ofType:@"png"]; if (path) [paths addObject:path]; }
+    }
+    for (NSString *path in paths) {
+        NSDictionary *attrs=[NSFileManager.defaultManager attributesOfItemAtPath:path error:nil];
+        if (!attrs || [attrs fileSize]>16*1024*1024) continue;
+        CGImageSourceRef src=CGImageSourceCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:path],NULL); if (!src) continue;
+        NSDictionary *options=@{(id)kCGImageSourceCreateThumbnailFromImageAlways:@YES,(id)kCGImageSourceThumbnailMaxPixelSize:@256,(id)kCGImageSourceCreateThumbnailWithTransform:@YES};
+        CGImageRef cg=CGImageSourceCreateThumbnailAtIndex(src,0,(__bridge CFDictionaryRef)options); CFRelease(src);
+        if (cg) { UIImage *out=[UIImage imageWithCGImage:cg scale:UIScreen.mainScreen.scale orientation:UIImageOrientationUp]; CGImageRelease(cg); return out; }
+    }
+    return nil;
+}
+static JBOItem *JBOMakeItem(PSSpecifier *s, NSString *identity) {
+    if (s.cellType!=PSLinkCell) return nil;
+    JBOItem *i=[JBOItem new]; i.key=JBOHash(identity); i.originalName=s.name.length ? s.name : @"未命名插件"; i.specifier=s;
+    i.originalIcon=JBOReadOriginalIcon(s);
+    return i;
+}
+@implementation JBOCatalog
++ (instancetype)sharedCatalog { static JBOCatalog *c; static dispatch_once_t once; dispatch_once(&once, ^{ c=[self new]; c.catalogItems=@[]; c.rootSnapshot=@[]; }); return c; }
+- (NSArray<JBOItem *> *)items { return self.catalogItems ?: @[]; }
+- (void)receiveRootSpecifiers:(NSArray *)specifiers {
+    // Shallow read-only snapshot only: do not construct or load plugin pages in Settings' getter.
+    if ([specifiers isKindOfClass:NSArray.class]) self.rootSnapshot=[specifiers copy];
+}
+- (void)refreshForController:(PSListController *)controller {
+    NSAssert(NSThread.isMainThread, @"Native specifier construction is main-thread only");
+    self.factory=controller; [self refresh];
+}
+- (void)refresh {
+    if (!NSThread.isMainThread) { dispatch_async(dispatch_get_main_queue(), ^{ [self refresh]; }); return; }
+    if (!self.factory) return;
+    NSMutableArray *newItems=[NSMutableArray array];
+    NSMutableSet *registered=[NSMutableSet set],*represented=[NSMutableSet set],*keys=[NSMutableSet set],*signatures=[NSMutableSet set];
+    NSMutableOrderedSet *dirs=[NSMutableOrderedSet orderedSetWithObjects:JBOJBPath(@"/Library/PreferenceLoader/Preferences"),@"/Library/PreferenceLoader/Preferences",nil];
+    BOOL nativeFactory=[self.factory respondsToSelector:@selector(specifiersFromEntry:sourcePreferenceLoaderBundlePath:title:)];
+    NSFileManager *fm=NSFileManager.defaultManager;
+    for (NSString *dir in dirs) {
+        NSDirectoryEnumerator *en=[fm enumeratorAtPath:dir];
+        for (NSString *rel in en) {
+            if (rel.pathComponents.count>4) { [en skipDescendants]; continue; }
+            if (![rel.pathExtension.lowercaseString isEqual:@"plist"] || [rel.lastPathComponent isEqual:@"Info.plist"]) continue;
+            NSDictionary *plist=[NSDictionary dictionaryWithContentsOfFile:[dir stringByAppendingPathComponent:rel]];
+            NSDictionary *entry=[plist[@"entry"] isKindOfClass:NSDictionary.class] ? plist[@"entry"] : nil;
+            if (!entry) continue;
+            NSString *raw=JBOString(entry[@"bundle"]),*bundle=[raw.lastPathComponent stringByDeletingPathExtension];
+            if ([bundle isEqual:@"POPreferences"] || [bundle hasPrefix:@"JBPrefsOrganizer"]) continue;
+            NSDictionary *filter=[plist[@"filter"] isKindOfClass:NSDictionary.class] ? plist[@"filter"] : ([plist[@"pl_filter"] isKindOfClass:NSDictionary.class] ? plist[@"pl_filter"] : nil);
+            NSDictionary *entryFilter=[entry[@"pl_filter"] isKindOfClass:NSDictionary.class] ? entry[@"pl_filter"] : nil;
+            if ([PSSpecifier respondsToSelector:@selector(environmentPassesPreferenceLoaderFilter:)]) {
+                if (filter && ![PSSpecifier environmentPassesPreferenceLoaderFilter:filter]) continue;
+                if (entryFilter && ![PSSpecifier environmentPassesPreferenceLoaderFilter:entryFilter]) continue;
+            }
+            if (bundle.length) [registered addObject:bundle];
+            if (!nativeFactory) continue;
+            NSString *source=[[dir stringByAppendingPathComponent:rel] stringByDeletingLastPathComponent];
+            NSString *title=rel.lastPathComponent.stringByDeletingPathExtension;
+            NSArray *specs=nil;
+            @try { specs=[self.factory specifiersFromEntry:entry sourcePreferenceLoaderBundlePath:source title:title]; } @catch (NSException *e) { continue; }
+            NSUInteger ordinal=0;
+            for (id obj in specs) {
+                if (![obj isKindOfClass:PSSpecifier.class] || [obj cellType]!=PSLinkCell) continue;
+                PSSpecifier *spec=obj;
+                NSString *identity=[NSString stringWithFormat:@"plist:%@:%lu",rel,(unsigned long)ordinal++];
+                JBOItem *item=JBOMakeItem(spec,identity);
+                if ([keys containsObject:item.key]) continue;
+                [signatures addObject:JBONativeSignature(spec)];
+                [keys addObject:item.key]; [newItems addObject:item];
+                if (bundle.length) [represented addObject:bundle];
+            }
+        }
+    }
+    // Runtime-only entries have no plist. Keep original native link metadata, never mutate the root.
+    for (id obj in self.rootSnapshot) {
+        if (![obj isKindOfClass:PSSpecifier.class] || !JBOIsTweak(obj,registered)) continue;
+        PSSpecifier *s=obj; NSString *bundle=JBOBundleName(s);
+        if ([represented containsObject:bundle] || [signatures containsObject:JBONativeSignature(s)]) continue;
+        NSString *detail=s.detailControllerClass ? NSStringFromClass(s.detailControllerClass) : JBOString([s propertyForKey:@"detail"]);
+        NSString *ident=s.identifier ?: @"";
+        NSString *identity=[NSString stringWithFormat:@"runtime:%@:%@:%@:%@",bundle,detail,ident,(!detail.length && !ident.length) ? s.name : @""];
+        JBOItem *item=JBOMakeItem(s,identity);
+        if ([keys containsObject:item.key]) continue;
+        [keys addObject:item.key]; [newItems addObject:item];
+    }
+    self.catalogItems=newItems;
+    [[NSNotificationCenter defaultCenter] postNotificationName:JBOCatalogDidChangeNotification object:self];
+}
+@end

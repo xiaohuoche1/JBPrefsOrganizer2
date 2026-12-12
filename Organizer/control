@@ -1,0 +1,11 @@
+Package: com.jiboteng.prefsorganizer
+Name: 季伯归类
+Version: 2.0.0-test1
+Architecture: iphoneos-arm
+Section: Tweaks
+Depends: mobilesubstrate | ellekit, preferenceloader, firmware (>= 15.0), firmware (<< 17.3.2)
+Maintainer: 季伯腾
+Author: 季伯腾
+Conflicts: net.angelxwind.preferenceorganizer2, com.kulinichx.preferenceorganizer2rh, com.sull.preferenceorganizer2
+Description: 设置首页顶部的插件归类入口，支持常用收藏、拖动排序、自定义插件名称和图标。适用于 iOS 15.0–17.3.1 的无根与隐根环境。保留系统原有行数与设置入口，不在异步更新时搬动根页列表。
+Homepage: https://github.com/xiaohuoche1/JBPrefsOrganizer2

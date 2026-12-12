@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""Execute the actual portable C ordering used by JBOStore, plus source guardrails.
+Not an iOS runtime test. No device or private framework is loaded by this test.
+"""
+import ctypes, json, os, pathlib, plistlib, random, subprocess, tempfile
+ROOT=pathlib.Path(__file__).resolve().parents[1]
+checks=0
+
+def check(ok, label):
+    global checks
+    if not ok: raise AssertionError(label)
+    checks+=1
+
+with tempfile.TemporaryDirectory() as td:
+    suffix='.dylib' if os.uname().sysname=='Darwin' else '.so'
+    libpath=pathlib.Path(td)/('order'+suffix)
+    subprocess.run([os.environ.get('CC','cc'),'-std=c11','-Wall','-Wextra','-Werror','-shared','-fPIC','-O2',str(ROOT/'Sources/JBOOrder.c'),'-o',str(libpath)],check=True)
+    lib=ctypes.CDLL(str(libpath)); fn=lib.JBOOrderIndices
+    arr=ctypes.POINTER(ctypes.c_char_p)
+    fn.argtypes=[arr,ctypes.c_size_t,arr,ctypes.c_size_t,ctypes.c_int,ctypes.POINTER(ctypes.c_size_t)]
+    fn.restype=ctypes.c_size_t
+    def run(keys,pref,only):
+        a=(ctypes.c_char_p*len(keys))(*[s.encode() for s in keys]); b=(ctypes.c_char_p*len(pref))(*[s.encode() for s in pref]); out=(ctypes.c_size_t*max(1,len(keys)))()
+        n=fn(a,len(keys),b,len(pref),only,out)
+        check(n<=len(keys),'capacity')
+        result=[keys[out[i]] for i in range(n)]
+        expected=list(dict.fromkeys(x for x in pref if x in keys))
+        if not only: expected.extend(x for x in keys if x not in expected)
+        check(result==expected,'actual C ordering matches expected')
+        check(len(result)==len(set(result)),'no duplicate rows')
+    for keys,pref in [([],[]),(['a'],[]),(['a'],['a','a','ghost']),(['a','b','c'],['c','a']),(['插件甲','同名:1','同名:2'],['同名:2','不存在','同名:1'])]:
+        for only in (0,1): run(keys,pref,only)
+    rng=random.Random(20261212)
+    for _ in range(1000):
+        keys=[f'id-{i}' for i in range(rng.randrange(60))];rng.shuffle(keys)
+        pref=[f'id-{rng.randrange(90)}' for i in range(rng.randrange(100))]
+        for only in (0,1):run(keys,pref,only)
+
+filter_=plistlib.loads((ROOT/'JBOOrganizer.plist').read_bytes())
+check(filter_=={'Filter':{'Bundles':['com.apple.Preferences']}},'settings-only injection')
+tweak=(ROOT/'Sources/Tweak.xm').read_text()
+getter=tweak.split('- (NSMutableArray *)specifiers {',1)[1].split('\n}',1)[0]
+for forbidden in ('insert','remove','reload','setSpecifiers:','organizeSpecifiers:'):
+    check(forbidden not in getter.split('// No removal')[0],f'no root mutation {forbidden}')
+check('tableHeaderView=header' in tweak,'top entry uses header, not extra table rows')
+core=(ROOT/'Sources/JBOCore.m').read_text()
+check('NSDataWritingAtomic' in core,'atomic state save')
+check('JBOOrderIndices(' in core,'tested C core is actually called')
+check('specifiersFromEntry:' in core,'native PreferenceLoader lazy/inline handling')
+for source in (ROOT/'Sources').glob('*'):
+    if source.suffix not in ('.m','.xm','.c','.h'):continue
+    text=source.read_text()
+    for forbidden in ('NSURLSession','NSURLConnection','system(','posix_spawn','dlopen(','TCC.db'):
+        check(forbidden not in text,f'no networking/exec/manual plugin loading: {source.name} {forbidden}')
+control=(ROOT/'control').read_text()
+check('firmware (>= 15.0)' in control and 'firmware (<< 17.3.2)' in control,'package firmware bounds')
+print(json.dumps({'status':'PASS','checks':checks,'ordering_fuzz_cases':2000,'scope':'native portable C + source guardrails, NOT iOS runtime'},ensure_ascii=False,indent=2))
