@@ -6,21 +6,24 @@
 NS_ASSUME_NONNULL_BEGIN
 FOUNDATION_EXPORT NSString *const JBOCatalogDidChangeNotification;
 FOUNDATION_EXPORT NSString *const JBOStoreDidChangeNotification;
-FOUNDATION_EXPORT PSSpecifier * _Nullable JBOCloneLinkSpecifier(PSSpecifier *source);
 FOUNDATION_EXPORT NSString *JBOJBPath(NSString *absolutePath);
 
 @interface JBOItem : NSObject
 @property(nonatomic, copy) NSString *key;
 @property(nonatomic, copy) NSString *originalName;
 @property(nonatomic, strong) PSSpecifier *specifier;
+@property(nonatomic, weak, nullable) PSListController *nativeOwner;
 @property(nonatomic, strong, nullable) UIImage *originalIcon;
 @end
 
 @interface JBOCatalog : NSObject
 + (instancetype)sharedCatalog;
 - (NSArray<JBOItem *> *)items;
-- (void)receiveRootSpecifiers:(NSArray *)specifiers;
-- (void)refreshForController:(PSListController *)controller;
+// Records origin identity without altering the returned native array.
+- (NSArray *)captureNativeSpecifiers:(NSArray *)specifiers entry:(NSDictionary *)entry
+                         sourcePath:(NSString *)source title:(NSString *)title owner:(PSListController *)owner;
+- (void)receiveRootSpecifiers:(NSArray *)specifiers owner:(PSListController *)owner;
+- (BOOL)isConcealedSpecifier:(PSSpecifier *)specifier;
 - (void)refresh;
 @end
 

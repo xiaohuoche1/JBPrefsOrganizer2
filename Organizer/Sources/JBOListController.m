@@ -4,8 +4,6 @@
 #import <Preferences/PSSpecifier.h>
 #import <math.h>
 
-static NSString *const JBOUIItemKey = @"JBOUIItemKey";
-
 static NSString *JBOUITrim(NSString *value) {
     return [value isKindOfClass:NSString.class]
         ? [value stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] : @"";
@@ -40,7 +38,8 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
 @implementation JBOFavoriteAccessory
 @end
 
-@interface JBOListController () <UISearchResultsUpdating, UISearchControllerDelegate>
+@interface JBOListController () <UITableViewDataSource, UITableViewDelegate, UISearchResultsUpdating, UISearchControllerDelegate>
+@property (nonatomic, strong) UITableView *jboTableView;
 @property (nonatomic, strong) UISegmentedControl *jboModes;
 @property (nonatomic, strong) UISearchController *jboSearch;
 @property (nonatomic, strong) UIView *jboHeader;
@@ -48,7 +47,6 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
 @property (nonatomic, strong) UIBarButtonItem *jboEditButton;
 @property (nonatomic, strong) UIBarButtonItem *jboMoreButton;
 @property (nonatomic, strong) NSMutableArray<JBOItem *> *jboVisibleItems;
-@property (nonatomic, strong) NSMutableArray<PSSpecifier *> *jboVisibleSpecifiers;
 @property (nonatomic, copy) NSString *jboQuery;
 @property (nonatomic) BOOL jboShowingAll;
 @property (nonatomic) BOOL jboNeedsReload;
@@ -58,14 +56,14 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
 
 @implementation JBOListController
 
-- (UITableView *)jboTable {
-    id table = [self respondsToSelector:@selector(table)] ? self.table : nil;
-    if (![table isKindOfClass:UITableView.class] && [self respondsToSelector:@selector(tableView)]) {
-        table = self.tableView;
-    }
-    if (![table isKindOfClass:UITableView.class] && self.isViewLoaded &&
-        [(UIView *)self.view isKindOfClass:UITableView.class]) table = self.view;
-    return [table isKindOfClass:UITableView.class] ? table : nil;
+- (UITableView *)jboTable { return self.jboTableView; }
+
+- (void)loadView {
+    self.jboTableView=[[UITableView alloc] initWithFrame:UIScreen.mainScreen.bounds style:UITableViewStyleInsetGrouped];
+    self.jboTableView.dataSource=self; self.jboTableView.delegate=self;
+    self.jboTableView.rowHeight=UITableViewAutomaticDimension;
+    self.jboTableView.estimatedRowHeight=52;
+    self.view=self.jboTableView;
 }
 
 - (BOOL)jboSearching {
@@ -79,36 +77,24 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
     return name.length ? name : (item.key.length ? item.key : @"未命名插件");
 }
 
-- (NSMutableArray *)specifiers {
-    if (!_specifiers) {
-        JBOStore *store = [JBOStore sharedStore];
-        NSArray<JBOItem *> *items = [store orderedItems:[JBOCatalog sharedCatalog].items
-                                         favoritesOnly:!self.jboShowingAll];
-        self.jboVisibleItems = [NSMutableArray array];
-        self.jboVisibleSpecifiers = [NSMutableArray array];
-        NSMutableArray *result = [NSMutableArray arrayWithObject:[PSSpecifier emptyGroupSpecifier]];
-        NSString *query = JBOUITrim(self.jboQuery);
-        for (JBOItem *item in items) {
-            if (!item.key.length || !item.specifier) continue;
-            NSString *name = [self jboNameForItem:item];
-            if (query.length && ![name localizedCaseInsensitiveContainsString:query] &&
-                ![item.originalName localizedCaseInsensitiveContainsString:query] &&
-                ![item.key localizedCaseInsensitiveContainsString:query]) continue;
-            // Core creates a new link specifier; never mutate or copy the scanned object here.
-            PSSpecifier *display = JBOCloneLinkSpecifier(item.specifier);
-            if (!display) continue;
-            if (name.length) display.name = name;
-            [display setProperty:item.key forKey:JBOUIItemKey];
-            UIImage *icon = [store iconForItem:item];
-            if (icon) [display setProperty:icon forKey:@"iconImage"];
-            [self.jboVisibleItems addObject:item];
-            [self.jboVisibleSpecifiers addObject:display];
-            [result addObject:display];
-        }
-        // One actual plugin section. The mode control and empty state are views, never fake rows.
-        _specifiers = result;
+- (void)jboRebuildVisibleItems {
+    JBOStore *store=[JBOStore sharedStore];
+    NSArray<JBOItem *> *items=[store orderedItems:[JBOCatalog sharedCatalog].items favoritesOnly:!self.jboShowingAll];
+    self.jboVisibleItems=[NSMutableArray array];
+    NSString *query=JBOUITrim(self.jboQuery);
+    for (JBOItem *item in items) {
+        if (!item.key.length || !item.specifier || !item.nativeOwner) continue;
+        NSString *name=[self jboNameForItem:item];
+        if (query.length && ![name localizedCaseInsensitiveContainsString:query] &&
+            ![item.originalName localizedCaseInsensitiveContainsString:query] &&
+            ![item.key localizedCaseInsensitiveContainsString:query]) continue;
+        [self.jboVisibleItems addObject:item];
     }
-    return _specifiers;
+}
+
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 1; }
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    return section==0 ? self.jboVisibleItems.count : 0;
 }
 
 - (void)viewDidLoad {
@@ -134,6 +120,7 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
     self.jboMoreButton.accessibilityLabel = @"更多操作";
     self.navigationItem.rightBarButtonItems = @[self.jboEditButton, self.jboMoreButton];
     [self jboConfigureHeader];
+    [self jboRebuildVisibleItems];
     NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
     [center addObserver:self selector:@selector(jboModelChanged:) name:JBOCatalogDidChangeNotification object:nil];
     [center addObserver:self selector:@selector(jboModelChanged:) name:JBOStoreDidChangeNotification object:nil];
@@ -143,7 +130,6 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
 
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
-    [[JBOCatalog sharedCatalog] refreshForController:self];
     [self jboRequestReload];
 }
 
@@ -228,9 +214,8 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
         return;
     }
     self.jboNeedsReload = NO;
-    _specifiers = nil;
-    [super reloadSpecifiers];
-    (void)[self specifiers];
+    [self jboRebuildVisibleItems];
+    [table reloadData];
     [self jboUpdateChrome];
     [self jboUpdateEmptyState];
 }
@@ -382,15 +367,40 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)path {
-    UITableViewCell *cell = [super tableView:tableView cellForRowAtIndexPath:path];
-    [self jboDecorateCell:cell item:[self jboItemAtIndexPath:path]];
+    UITableViewCell *cell=[tableView dequeueReusableCellWithIdentifier:@"JBOPlugin"];
+    if (!cell) cell=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"JBOPlugin"];
+    JBOItem *item=[self jboItemAtIndexPath:path];
+    UIListContentConfiguration *content=[UIListContentConfiguration cellConfiguration];
+    content.text=[self jboNameForItem:item];
+    content.textProperties.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+    content.image=[[JBOStore sharedStore] iconForItem:item] ?: [UIImage systemImageNamed:@"puzzlepiece.extension.fill"];
+    content.imageProperties.maximumSize=CGSizeMake(30,30);
+    content.imageProperties.cornerRadius=6;
+    cell.contentConfiguration=content;
+    cell.accessoryView=nil; cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;
+    [self jboDecorateCell:cell item:item];
     return cell;
 }
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)path {
-    if (self.isEditing || ![self jboItemAtIndexPath:path]) return;
-    // PSListController/PreferenceLoader alone own native actions and lazy bundle loading.
-    [super tableView:tableView didSelectRowAtIndexPath:path];
+    JBOItem *item=[self jboItemAtIndexPath:path];
+    if (self.isEditing || !item) return;
+    [tableView deselectRowAtIndexPath:path animated:YES];
+    __weak typeof(self) weakSelf=self;
+    [self jboPerformWithoutSearch:^{
+        JBOListController *host=weakSelf; PSListController *owner=item.nativeOwner;
+        if (!host || !owner || host.presentedViewController) return;
+        // Real owner + real retained native row: Apple/PreferenceLoader decide every
+        // lazy load, target/action, loadAction, detail controller, and push exactly once.
+        (void)owner.specifiers;
+        NSIndexPath *nativePath=[owner indexPathForSpecifier:item.specifier];
+        UITableView *nativeTable=[owner respondsToSelector:@selector(table)] ? owner.table : nil;
+        if (![nativeTable isKindOfClass:UITableView.class] && [owner respondsToSelector:@selector(tableView)]) nativeTable=owner.tableView;
+        if (!nativePath || ![nativeTable isKindOfClass:UITableView.class]) {
+            JBOUIReportError(host,@"原插件入口已更新，请返回设置首页后重新进入归类。"); return;
+        }
+        [owner tableView:nativeTable didSelectRowAtIndexPath:nativePath];
+    }];
 }
 
 - (void)jboSetFavorite:(BOOL)favorite key:(NSString *)key {
@@ -448,14 +458,9 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
         ![self jboItemAtIndexPath:source] || ![self jboItemAtIndexPath:destination] ||
         source.row == destination.row) { [self jboRequestReload]; return; }
     JBOItem *item = self.jboVisibleItems[(NSUInteger)source.row];
-    PSSpecifier *specifier = self.jboVisibleSpecifiers[(NSUInteger)source.row];
     [self.jboVisibleItems removeObjectAtIndex:(NSUInteger)source.row];
     [self.jboVisibleItems insertObject:item atIndex:(NSUInteger)destination.row];
-    [self.jboVisibleSpecifiers removeObjectAtIndex:(NSUInteger)source.row];
-    [self.jboVisibleSpecifiers insertObject:specifier atIndex:(NSUInteger)destination.row];
-    // Update only this controller's backing objects now; defer Preferences cache rebuilding.
-    [_specifiers removeObjectAtIndex:(NSUInteger)source.row + 1];
-    [_specifiers insertObject:specifier atIndex:(NSUInteger)destination.row + 1];
+    // UIKit already moved the presentation row. Never mutate native Preferences rows.
     NSMutableArray<NSString *> *keys = [NSMutableArray arrayWithCapacity:self.jboVisibleItems.count];
     for (JBOItem *visible in self.jboVisibleItems) [keys addObject:visible.key];
     if (![[JBOStore sharedStore] saveOrder:keys favoritesOnly:!self.jboShowingAll]) {

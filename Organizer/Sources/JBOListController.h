@@ -1,9 +1,9 @@
-#import <Preferences/PSListController.h>
+#import <Preferences/PSViewController.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
-/// A single native Preferences section, backed by copies of catalog link specifiers.
-@interface JBOListController : PSListController
+/// Plain UIKit presentation; never owns Preferences bundle-controller state.
+@interface JBOListController : PSViewController
 @end
 
 NS_ASSUME_NONNULL_END

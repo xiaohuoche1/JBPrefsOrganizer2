@@ -67,22 +67,68 @@ static void JBOInstallHeader(PSListController *root) {
     [header setNeedsLayout]; header.layingOut=NO;
 }
 
+static BOOL JBOConcealsRootRow(PSListController *root, NSIndexPath *path) {
+    if (!path) return NO;
+    return [[JBOCatalog sharedCatalog] isConcealedSpecifier:[root specifierAtIndexPath:path]];
+}
+static BOOL JBOConcealsRootSection(PSListController *root, UITableView *table, NSInteger section) {
+    NSInteger rows=[table numberOfRowsInSection:section];
+    if (rows<1) return NO;
+    for (NSInteger row=0; row<rows; row++)
+        if (!JBOConcealsRootRow(root,[NSIndexPath indexPathForRow:row inSection:section])) return NO;
+    return YES;
+}
+
+%group JBONativeIdentity
+%hook PSListController
+- (NSArray *)specifiersFromEntry:(NSDictionary *)entry sourcePreferenceLoaderBundlePath:(NSString *)source title:(NSString *)title {
+    NSArray *native=%orig;
+    Class rootClass=NSClassFromString(@"PSUIPrefsListController");
+    if (rootClass && [self isKindOfClass:rootClass] && NSThread.isMainThread)
+        return [[JBOCatalog sharedCatalog] captureNativeSpecifiers:native entry:entry sourcePath:source title:title owner:(PSListController *)self];
+    return native;
+}
+%end
+%end
+
 %group JBOSettingsRoot
 %hook PSUIPrefsListController
 - (NSMutableArray *)specifiers {
     NSMutableArray *specs=%orig;
     // No removal, insertion, sorting, setter or reload of the root specifiers here.
-    if (NSThread.isMainThread) [[JBOCatalog sharedCatalog] receiveRootSpecifiers:specs];
+    if (NSThread.isMainThread) [[JBOCatalog sharedCatalog] receiveRootSpecifiers:specs owner:(PSListController *)self];
     return specs;
+}
+- (CGFloat)tableView:(UITableView *)table heightForRowAtIndexPath:(NSIndexPath *)path {
+    if (JBOConcealsRootRow((PSListController *)self,path)) return 0;
+    return %orig;
+}
+- (CGFloat)tableView:(UITableView *)table estimatedHeightForRowAtIndexPath:(NSIndexPath *)path {
+    if (JBOConcealsRootRow((PSListController *)self,path)) return 0;
+    return %orig;
+}
+- (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)path {
+    UITableViewCell *cell=%orig;
+    BOOL concealed=JBOConcealsRootRow((PSListController *)self,path);
+    cell.hidden=concealed; cell.accessibilityElementsHidden=concealed;
+    return cell;
+}
+- (CGFloat)tableView:(UITableView *)table heightForHeaderInSection:(NSInteger)section {
+    if (JBOConcealsRootSection((PSListController *)self,table,section)) return CGFLOAT_MIN;
+    return %orig;
+}
+- (CGFloat)tableView:(UITableView *)table heightForFooterInSection:(NSInteger)section {
+    if (JBOConcealsRootSection((PSListController *)self,table,section)) return CGFLOAT_MIN;
+    return %orig;
 }
 - (void)viewDidLoad { %orig; JBOInstallHeader((PSListController *)self); }
 - (void)viewWillAppear:(BOOL)animated { %orig; JBOInstallHeader((PSListController *)self); }
-- (void)viewDidAppear:(BOOL)animated { %orig; [[JBOCatalog sharedCatalog] receiveRootSpecifiers:[(PSListController *)self specifiers]]; JBOInstallHeader((PSListController *)self); }
+- (void)viewDidAppear:(BOOL)animated { %orig; [[JBOCatalog sharedCatalog] receiveRootSpecifiers:[(PSListController *)self specifiers] owner:(PSListController *)self]; JBOInstallHeader((PSListController *)self); }
 - (void)viewDidLayoutSubviews { %orig; JBOInstallHeader((PSListController *)self); }
 %new
 - (void)jboOpenOrganizer {
     PSListController *root=(PSListController *)self;
-    [[JBOCatalog sharedCatalog] receiveRootSpecifiers:[root specifiers]];
+    [[JBOCatalog sharedCatalog] receiveRootSpecifiers:[root specifiers] owner:root];
     JBOListController *controller=[JBOListController new];
     controller.parentController=root; controller.rootController=root.rootController;
     [root showController:controller];
@@ -94,6 +140,9 @@ static void JBOInstallHeader(PSListController *root) {
         NSOperatingSystemVersion v=NSProcessInfo.processInfo.operatingSystemVersion;
         BOOL supported=(v.majorVersion==15 || v.majorVersion==16 || (v.majorVersion==17 && (v.minorVersion<3 || (v.minorVersion==3 && v.patchVersion<=1))));
         Class root=NSClassFromString(@"PSUIPrefsListController");
-        if (supported && root && [root isSubclassOfClass:PSListController.class]) { %init(JBOSettingsRoot); }
+        if (supported && root && [root isSubclassOfClass:PSListController.class]) {
+            if (class_getInstanceMethod(PSListController.class,NSSelectorFromString(@"specifiersFromEntry:sourcePreferenceLoaderBundlePath:title:"))) { %init(JBONativeIdentity); }
+            %init(JBOSettingsRoot);
+        }
     }
 }
