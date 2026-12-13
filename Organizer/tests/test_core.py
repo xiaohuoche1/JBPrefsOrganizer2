@@ -48,8 +48,17 @@ check(not root_mutations(getter),'no mutations anywhere in the root getter')
 for word in ('insert','remove','reload','setSpecifiers:','organizeSpecifiers:'):
     check(word in root_mutations(getter.replace('return specs;',f'[specs {word}]; return specs;')),
           'negative control: detects root mutation after comments '+word)
-check('tableHeaderView=header' in tweak,'top entry uses header, not extra table rows')
-for forbidden in ('numberOfRowsInSection:', 'numberOfSections', 'heightForHeaderInSection:', 'heightForFooterInSection:', 'estimatedHeightForHeaderInSection:', 'estimatedHeightForFooterInSection:', 'JBOConcealsRootSection', 'rectForSection:', 'rectForRowAtIndexPath:', 'layoutIfNeeded'):
+check(tweak.count('section!=state.section')==2 and 'JBORecordPlacement(self,specs)' in getter and 'JBOPlacementStep(' in tweak,
+      'both footer delegates use the same precomputed account section')
+check('if (state.section>=0)' in tweak and 'wrap.nativeFooter=top;' in tweak and 'table.tableHeaderView=wrap;' in tweak,
+      'when network comes first, retain any native profile header before the entry')
+check('subtitle' not in tweak.lower() and 'subtitle' not in (ROOT/'Sources/JBOLayout.h').read_text().lower() and '收藏、排序，让设置井然有序' not in tweak,
+      'no subtitle, invisible label or subtitle spacing')
+footer=tweak.split('- (CGFloat)tableView:(UITableView *)table heightForFooterInSection:',1)[1].split('- (void)viewWillAppear:',1)[0]
+for word in ('numberOfRowsInSection:', 'numberOfSections', 'rectForSection:', 'reloadData','tableHeaderView', 'specifiers','indexPathFor', 'JBORecordPlacement', 'layoutIfNeeded'):
+    check(word not in footer, 'footer does not reenter layout or query live rows: '+word)
+check(footer.count('(&%orig) ? %orig')==2,'both optional delegate methods guard absent originals')
+for forbidden in ('numberOfRowsInSection:', 'numberOfSections', 'heightForHeaderInSection:', 'estimatedHeightForHeaderInSection:', 'estimatedHeightForFooterInSection:', 'JBOConcealsRootSection', 'rectForSection:', 'rectForRowAtIndexPath:', 'layoutIfNeeded'):
     check(forbidden not in tweak,f'no root layout re-entry trigger {forbidden}')
 core=(ROOT/'Sources/JBOCore.m').read_text()
 check('NSDataWritingAtomic' in core,'atomic state save')
@@ -82,8 +91,13 @@ with tempfile.TemporaryDirectory() as td:
         '-I'+str(ROOT/'Sources'),str(ROOT/'tests/test_layout.c'),'-lm','-o',str(executable)],check=True)
     layout=json.loads(subprocess.check_output([str(executable)],text=True))
     check(layout['status']=='PASS' and layout['geometry_cases']==936,'actual layout across widths, font sizes, safe areas and RTL')
+    placement_exe=pathlib.Path(td)/'test-placement'
+    subprocess.run([os.environ.get('CC','cc'),'-std=c11','-Wall','-Wextra','-Werror',
+        '-I'+str(ROOT/'Sources'),str(ROOT/'tests/test_placement.c'),'-o',str(placement_exe)],check=True)
+    placement=json.loads(subprocess.check_output([str(placement_exe)],text=True))
+    check(placement['status']=='PASS' and placement['placement_cases']==19,'account and network section placement cases')
 for needle in ('JBOEntryLayoutMake','desiredHeightForWidth:table.bounds.size.width',
-               'self.subtitleLabel.numberOfLines=0','self.subtitleLabel.adjustsFontForContentSizeCategory=YES',
+               'self.titleLabel.numberOfLines=0','self.titleLabel.adjustsFontForContentSizeCategory=YES',
                'UIControlEventTouchCancel','UIAccessibilityTraitButton'):
     check(needle in tweak,'entry appearance/accessibility guard '+needle)
 for needle in ('jboLayingOutHeader','UIColor.systemGroupedBackgroundColor',
@@ -98,7 +112,7 @@ check('@"entryAppearance"' in core and 'JBOValidEntryIconData' in core,'independ
 check('w<=256 && h<=256' in core and 'data.length>524288' in core,'validate encoded icon dimensions and bytes')
 check('self.button.accessibilityLabel=name' in tweak,'custom entrance accessible name')
 check('self.iconView.hidden=store.entryIconHidden' in tweak,'entrance icon visibility uses persisted flag')
-check('[header refreshAppearance]' in tweak,'returning to Settings refreshes appearance')
+check('[card refreshAppearance]' in tweak and 'JBOInstallEntryFooter((PSListController *)self,YES)' in tweak,'returning to Settings refreshes appearance')
 check('入口名称与图标…' in ui and '[weakSelf jboPresentEntryEditor]' in ui,'menu opens entry editor')
 check('self.title = store.entryDisplayName' in ui,'management title follows renamed entrance')
 check(entry.count('saveEntryName:')==1,'editor has only one atomic store save call')
@@ -112,6 +126,6 @@ check('self.jboCancelButton.enabled = !self.jboPicking && !self.jboSaving && !se
 check('self.jboBusy = NO; [self jboInvalidateImport]' in entry,'cancel cloud import invalidates asynchronous completion')
 check('CGImageSourceGetStatusAtIndex(src,0)==kCGImageStatusComplete' in core,'reject metadata-only corrupt encoded pixels')
 control=(ROOT/'control').read_text()
-check('Version: 2.0.2\n' in control,'stable version newer than all test builds')
+check('Version: 2.0.3\n' in control,'stable version newer than all test builds')
 check('firmware (>= 15.0)' in control and 'firmware (<< 17.3.2)' in control,'package firmware bounds')
-print(json.dumps({'status':'PASS','checks':checks,'ordering_fuzz_cases':2000,'geometry_cases':layout['geometry_cases'],'scope':'native portable C + source guardrails, NOT iOS runtime'},ensure_ascii=False,indent=2))
+print(json.dumps({'status':'PASS','checks':checks,'ordering_fuzz_cases':2000,'geometry_cases':layout['geometry_cases'],'placement_cases':placement['placement_cases'],'scope':'native portable C + source guardrails, NOT iOS runtime'},ensure_ascii=False,indent=2))
