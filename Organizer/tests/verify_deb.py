@@ -14,12 +14,12 @@ def run(*args):return subprocess.check_output(args,text=True).strip()
 info={k:run('dpkg-deb','-f',str(pkg),k) for k in ('Package','Version','Architecture','Depends','Conflicts')}
 test(info['Architecture']==expected_arch,'scheme package architecture')
 test(info['Package']=='com.jiboteng.prefsorganizer','upgrade package id')
-test(info['Version']=='2.0.2','exact stable finalpackage version')
+test(info['Version']=='2.0.3','exact stable finalpackage version')
 test('firmware (<< 17.3.2)' in info['Depends'],'upper OS bound')
 test('firmware (>= 15.0)' in info['Depends'],'lower OS bound')
 test('mobilesubstrate | ellekit' in info['Depends'] and 'preferenceloader' in info['Depends'],'injection and PreferenceLoader dependencies')
 test('net.angelxwind.preferenceorganizer2' in info['Conflicts'],'conflicting organizer excluded')
-for old in ('2.0.0-test1','2.0.0-test2','2.0.0-test3','2.0.1'):
+for old in ('2.0.0-test1','2.0.0-test2','2.0.0-test3','2.0.1','2.0.2'):
     subprocess.run(['dpkg','--compare-versions',info['Version'],'gt',old],check=True)
     test(True,'normal Debian upgrade from '+old)
 slices=[]
@@ -81,7 +81,12 @@ with tempfile.TemporaryDirectory() as td:
             test(any(x=='@loader_path/.jbroot/usr/lib/libsubstrate.dylib' for x in deps),'roothide substrate relocation')
             test(any(x=='@loader_path/.jbroot/usr/lib/libroothide.dylib' for x in deps),'roothide runtime dependency')
             test(not any(x.startswith('/var/jb/') for x in deps),'roothide has no rootless absolute linkage')
-        slices.append({'cpu_subtype':hex(sub),'minos':'15.0','dependencies':deps,'rpaths':rpaths})
+        meta=None
+        if sub==0x80000002:
+            from verify_objc import check_objc
+            meta=check_objc(thin)
+            test(True,'signed class RO, isa and superclass records on arm64e')
+        slices.append({'cpu_subtype':hex(sub),'minos':'15.0','dependencies':deps,'rpaths':rpaths,'objc':meta})
     test({s['cpu_subtype'] for s in slices}=={'0x0','0x80000002'},'real modern arm64e ABI subtype and arm64')
     subprocess.run(['lipo',str(lib),'-verify_arch','arm64','arm64e'],check=True)
     subprocess.run(['codesign','--verify','--strict','--verbose=2',str(lib)],check=True)
