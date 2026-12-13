@@ -27,8 +27,11 @@ jobs:
         run: |
           set -euo pipefail
           export THEOS="$HOME/theos"
-          git clone https://github.com/roothide/theos.git "$THEOS"
-          git -C "$THEOS" checkout 958fea4f779943505b15b93c88bb4db8d97b346d
+          git init -q "$THEOS"
+          git -C "$THEOS" remote add origin https://github.com/roothide/theos.git
+          git -C "$THEOS" fetch --depth=1 origin 2a9e8847f54822c242f7efed039b632a9f92152c
+          git -C "$THEOS" checkout --detach FETCH_HEAD
+          test "$(git -C "$THEOS" rev-parse 'HEAD^{tree}')" = f04c0b38acbe20d2cf6756263cee05231f31f0e9
           git -C "$THEOS" submodule update --init --recursive --depth 1
           SDK_PATH=$(xcrun --sdk iphoneos --show-sdk-path)
           SDK_VER=$(xcrun --sdk iphoneos --show-sdk-version)
