@@ -9,19 +9,20 @@ int main(void) {
     for (unsigned w=0; w<sizeof(widths)/sizeof(widths[0]); w++) {
         for (unsigned h=0; h<sizeof(heights)/sizeof(heights[0]); h++) {
             for (int safe=0; safe<=59; safe+=59) for (int rtl=0;rtl<2;rtl++) for (int hidden=0;hidden<2;hidden++) {
-                double th=heights[h], sh=heights[h]*1.7;
-                JBOEntryLayout a=JBOEntryLayoutMake(widths[w],safe,safe,th,sh,rtl,hidden);
-                assert(isfinite(a.height) && a.width>0 && a.height>=80);
+                double th=heights[h];
+                JBOEntryLayout a=JBOEntryLayoutMake(widths[w],safe,safe,th,rtl,hidden);
+                assert(isfinite(a.height) && a.width>0 && a.height>=(hidden ? 48 : 56));
                 assert(a.x>=20 && a.x+a.width<=widths[w]);
                 assert(a.textX>=0 && a.textX+a.textWidth<=a.width);
-                assert(a.textY>=16 && a.subtitleY>=a.textY+a.titleHeight+4);
-                assert(a.subtitleY+a.subtitleHeight<=a.height-16);
+                assert(a.textY>=10 && a.textY+a.titleHeight<=a.height-10);
+                assert(a.textY*2+a.titleHeight==a.height);
+                if (th<=24) assert(a.height==(hidden ? 48 : 56));
                 assert(a.iconX>=0 && a.iconX+40<=a.width);
                 assert(a.iconY>=0 && a.iconY+40<=a.height);
                 assert(a.chevronX>=0 && a.chevronX+9<=a.width);
                 if (hidden) {
                     assert(a.textX==(rtl ? 36.0 : 16.0));
-                    JBOEntryLayout shown=JBOEntryLayoutMake(widths[w],safe,safe,th,sh,rtl,0);
+                    JBOEntryLayout shown=JBOEntryLayoutMake(widths[w],safe,safe,th,rtl,0);
                     assert(a.textWidth==shown.textWidth+56);
                     if (!rtl) assert(a.textX+a.textWidth<=a.chevronX-8);
                     else assert(a.chevronX+9+8<=a.textX);
@@ -32,9 +33,9 @@ int main(void) {
                     assert(a.chevronX+9+8<=a.textX);
                     assert(a.textX+a.textWidth+16<=a.iconX);
                 }
-                JBOEntryLayout b=JBOEntryLayoutMake(widths[w],safe,safe,th,sh,rtl,hidden);
+                JBOEntryLayout b=JBOEntryLayoutMake(widths[w],safe,safe,th,rtl,hidden);
                 assert(a.height==b.height && a.textWidth==b.textWidth);
-                JBOEntryLayout c=JBOEntryLayoutMake(widths[w],safe,safe,th+1,sh+1,rtl,hidden);
+                JBOEntryLayout c=JBOEntryLayoutMake(widths[w],safe,safe,th+1,rtl,hidden);
                 assert(c.height>=a.height);
                 cases++;
             }
