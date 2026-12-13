@@ -17,6 +17,7 @@
 - (CGFloat)desiredHeightForWidth:(CGFloat)width;
 - (JBOEntryLayout)entryLayoutForWidth:(CGFloat)width;
 - (void)refreshFonts;
+- (void)refreshAppearance;
 @end
 @implementation JBOHeader
 - (instancetype)initWithOriginal:(UIView *)original target:(id)target {
@@ -43,10 +44,19 @@
         self.iconView.layer.cornerCurve=kCACornerCurveContinuous; self.iconView.clipsToBounds=YES;
         self.chevron=[[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"chevron.forward"]]; self.chevron.tintColor=UIColor.tertiaryLabelColor; self.chevron.contentMode=UIViewContentModeScaleAspectFit;
         for (UIView *v in @[self.iconView,self.titleLabel,self.subtitleLabel,self.chevron]) { v.userInteractionEnabled=NO; v.isAccessibilityElement=NO; [self.button addSubview:v]; }
-        [self refreshFonts];
+        [self refreshFonts]; [self refreshAppearance];
         [self addSubview:self.button]; if (original) [self addSubview:original];
     }
     return self;
+}
+- (void)refreshAppearance {
+    JBOStore *store=[JBOStore sharedStore];
+    NSString *name=store.entryDisplayName;
+    if (![self.titleLabel.text isEqualToString:name]) self.titleLabel.text=name;
+    self.button.accessibilityLabel=name;
+    UIImage *image=store.entryIcon;
+    if (self.iconView.image!=image) self.iconView.image=image;
+    self.iconView.hidden=store.entryIconHidden;
 }
 - (void)refreshFonts {
     self.titleLabel.font=[[UIFontMetrics metricsForTextStyle:UIFontTextStyleHeadline]
@@ -63,11 +73,11 @@
 }
 - (JBOEntryLayout)entryLayoutForWidth:(CGFloat)width {
     JBOEntryLayout layout=JBOEntryLayoutMake(width,self.safeAreaInsets.left,self.safeAreaInsets.right,1,1,
-        self.effectiveUserInterfaceLayoutDirection==UIUserInterfaceLayoutDirectionRightToLeft);
+        self.effectiveUserInterfaceLayoutDirection==UIUserInterfaceLayoutDirectionRightToLeft,self.iconView.hidden);
     CGFloat titleHeight=[self.titleLabel sizeThatFits:CGSizeMake(layout.textWidth,CGFLOAT_MAX)].height;
     CGFloat subtitleHeight=[self.subtitleLabel sizeThatFits:CGSizeMake(layout.textWidth,CGFLOAT_MAX)].height;
     return JBOEntryLayoutMake(width,self.safeAreaInsets.left,self.safeAreaInsets.right,titleHeight,subtitleHeight,
-        self.effectiveUserInterfaceLayoutDirection==UIUserInterfaceLayoutDirectionRightToLeft);
+        self.effectiveUserInterfaceLayoutDirection==UIUserInterfaceLayoutDirectionRightToLeft,self.iconView.hidden);
 }
 - (CGFloat)desiredHeightForWidth:(CGFloat)width {
     JBOEntryLayout layout=[self entryLayoutForWidth:width];
@@ -97,6 +107,7 @@ static void JBOInstallHeader(PSListController *root) {
     JBOHeader *header=[table.tableHeaderView isKindOfClass:JBOHeader.class] ? (JBOHeader *)table.tableHeaderView : nil;
     if (!header) header=[[JBOHeader alloc] initWithOriginal:table.tableHeaderView target:root];
     if (header.layingOut) return; header.layingOut=YES;
+    [header refreshAppearance];
     CGFloat height=[header desiredHeightForWidth:table.bounds.size.width];
     if (table.tableHeaderView!=header || fabs(header.frame.size.height-height)>0.5 || fabs(header.frame.size.width-table.bounds.size.width)>0.5) {
         header.frame=CGRectMake(0,0,table.bounds.size.width,height); table.tableHeaderView=header;

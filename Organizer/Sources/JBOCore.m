@@ -1,6 +1,7 @@
 #import "JBOCore.h"
 #import "JBOOrder.h"
 #import <stdlib.h>
+#import <math.h>
 #import <objc/runtime.h>
 #import <CommonCrypto/CommonDigest.h>
 #import <ImageIO/ImageIO.h>
@@ -38,9 +39,33 @@ static NSArray<NSString *> *JBOUniqueStrings(id value) {
     for (id key in value) if ([key isKindOfClass:NSString.class] && [key length] > 0 && [key length] <= 512) [set addObject:key];
     return set.array;
 }
+// Validate encoded dimensions before UIImage decoding, both on restore and save.
+static BOOL JBOValidEntryIconData(NSData *data) {
+    if (![data isKindOfClass:NSData.class] || !data.length || data.length>524288) return NO;
+    CGImageSourceRef src=CGImageSourceCreateWithData((__bridge CFDataRef)data,
+        (__bridge CFDictionaryRef)@{(id)kCGImageSourceShouldCache:@NO});
+    if (!src) return NO;
+    BOOL valid=NO;
+    if (CGImageSourceGetCount(src)>0) {
+        NSDictionary *props=CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(src,0,NULL));
+        double w=[props[(id)kCGImagePropertyPixelWidth] doubleValue],h=[props[(id)kCGImagePropertyPixelHeight] doubleValue];
+        valid=isfinite(w) && isfinite(h) && w>=1 && h>=1 && w<=256 && h<=256;
+        // Enforce the persisted PNG contract and validate bounded pixel data, not just headers.
+        CFStringRef type=CGImageSourceGetType(src);
+        valid=valid && type && CFEqual(type,CFSTR("public.png")) && CGImageSourceGetStatus(src)==kCGImageStatusComplete;
+        if (valid) {
+            CGImageRef image=CGImageSourceCreateImageAtIndex(src,0,(__bridge CFDictionaryRef)@{(id)kCGImageSourceShouldCacheImmediately:@YES});
+            valid=image && CGImageGetWidth(image)==(size_t)w && CGImageGetHeight(image)==(size_t)h && CGImageSourceGetStatusAtIndex(src,0)==kCGImageStatusComplete;
+            if (image) CGImageRelease(image);
+        }
+    }
+    CFRelease(src); return valid;
+}
 @interface JBOStore ()
 @property(nonatomic, strong) NSMutableDictionary *state;
 @property(nonatomic, copy) NSString *statePath;
+@property(nonatomic, strong) UIImage *cachedEntryIcon;
+@property(nonatomic, strong) NSData *cachedEntryIconData;
 @end
 @implementation JBOStore
 + (instancetype)sharedStore { static JBOStore *s; static dispatch_once_t once; dispatch_once(&once, ^{ s=[self new]; }); return s; }
@@ -61,6 +86,13 @@ static NSArray<NSString *> *JBOUniqueStrings(id value) {
             }
             _state[kind]=valid;
         }
+        NSDictionary *rawEntry=[saved[@"entryAppearance"] isKindOfClass:NSDictionary.class] ? saved[@"entryAppearance"] : @{};
+        NSMutableDictionary *entry=[NSMutableDictionary dictionary];
+        NSString *entryName=[JBOString(rawEntry[@"name"]) stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        if (entryName.length && entryName.length<=80) entry[@"name"]=entryName;
+        if (JBOValidEntryIconData(rawEntry[@"icon"])) entry[@"icon"]=rawEntry[@"icon"];
+        if ([rawEntry[@"iconHidden"] isKindOfClass:NSNumber.class]) entry[@"iconHidden"]=@([rawEntry[@"iconHidden"] boolValue]);
+        _state[@"entryAppearance"]=entry;
     }
     return self;
 }
@@ -154,7 +186,32 @@ static NSArray<NSString *> *JBOUniqueStrings(id value) {
     for (NSString *kind in @[@"names",@"icons"]) { NSMutableDictionary *d=[self.state[kind] mutableCopy]; [d removeObjectForKey:key]; next[kind]=d; }
     return [self commit:next];
 }
-- (BOOL)resetAll { return [self commit:[@{@"schema":@2,@"favorites":@[],@"order":@[],@"names":@{},@"icons":@{}} mutableCopy]]; }
+- (NSString *)entryDisplayName { return self.state[@"entryAppearance"][@"name"] ?: @"插件归类"; }
+- (BOOL)entryIconHidden { return [self.state[@"entryAppearance"][@"iconHidden"] boolValue]; }
+- (UIImage *)entryIcon {
+    NSData *data=self.state[@"entryAppearance"][@"icon"];
+    if (self.cachedEntryIcon && ((data==nil && self.cachedEntryIconData==nil) || [data isEqualToData:self.cachedEntryIconData])) return self.cachedEntryIcon;
+    UIImage *image=data ? [UIImage imageWithData:data scale:3] : nil;
+    if (!image) image=[UIImage imageWithContentsOfFile:JBOJBPath(@"/Library/Application Support/JBOOrganizer/icon@3x.png")];
+    self.cachedEntryIconData=data;
+    self.cachedEntryIcon=image ?: [UIImage systemImageNamed:@"square.grid.2x2.fill"];
+    return self.cachedEntryIcon;
+}
+- (BOOL)saveEntryName:(NSString *)name iconData:(NSData *)data updateIcon:(BOOL)updateIcon hidden:(BOOL)hidden {
+    NSString *clean=[JBOString(name) stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (clean.length>80 || (updateIcon && data && !JBOValidEntryIconData(data))) return NO;
+    NSMutableDictionary *next=[self.state mutableCopy];
+    NSMutableDictionary *entry=[self.state[@"entryAppearance"] mutableCopy] ?: [NSMutableDictionary dictionary];
+    if (clean.length && ![clean isEqualToString:@"插件归类"]) entry[@"name"]=clean; else [entry removeObjectForKey:@"name"];
+    if (updateIcon) { if (data) entry[@"icon"]=data; else [entry removeObjectForKey:@"icon"]; }
+    entry[@"iconHidden"]=@(hidden); next[@"entryAppearance"]=entry;
+    return [self commit:next];
+}
+- (BOOL)resetEntryAppearance {
+    NSMutableDictionary *next=[self.state mutableCopy]; next[@"entryAppearance"]=@{};
+    return [self commit:next];
+}
+- (BOOL)resetAll { return [self commit:[@{@"schema":@2,@"favorites":@[],@"order":@[],@"names":@{},@"icons":@{},@"entryAppearance":@{}} mutableCopy]]; }
 @end
 
 // PreferenceLoader supplies this API; it keeps lazy bundle loading and inline panes native.

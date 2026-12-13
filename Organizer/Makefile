@@ -17,7 +17,7 @@ TARGET_CODESIGN_FLAGS = --force --sign - --timestamp=none --identifier com.jibot
 endif
 include $(THEOS)/makefiles/common.mk
 TWEAK_NAME = JBOOrganizer
-JBOOrganizer_FILES = Sources/Tweak.xm Sources/JBOCore.m Sources/JBOListController.m Sources/JBOItemEditor.m Sources/JBOOrder.c
+JBOOrganizer_FILES = Sources/Tweak.xm Sources/JBOCore.m Sources/JBOListController.m Sources/JBOItemEditor.m Sources/JBOEntryEditor.m Sources/JBOOrder.c
 JBOOrganizer_FRAMEWORKS = UIKit Foundation CoreFoundation PhotosUI UniformTypeIdentifiers ImageIO
 JBOOrganizer_PRIVATE_FRAMEWORKS = Preferences
 JBOOrganizer_LDFLAGS = -F$(THEOS_PROJECT_DIR)/Frameworks

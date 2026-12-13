@@ -41,5 +41,11 @@ FOUNDATION_EXPORT NSString *JBOJBPath(NSString *absolutePath);
 - (BOOL)saveName:(nullable NSString *)name favorite:(BOOL)favorite iconData:(nullable NSData *)data updateIcon:(BOOL)updateIcon forKey:(NSString *)key;
 - (BOOL)resetItem:(NSString *)key;
 - (BOOL)resetAll;
+// Settings top entrance appearance; independent from each plugin's display overrides.
+- (NSString *)entryDisplayName;
+- (UIImage *)entryIcon;
+- (BOOL)entryIconHidden;
+- (BOOL)saveEntryName:(nullable NSString *)name iconData:(nullable NSData *)data updateIcon:(BOOL)updateIcon hidden:(BOOL)hidden;
+- (BOOL)resetEntryAppearance;
 @end
 NS_ASSUME_NONNULL_END

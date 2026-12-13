@@ -1,5 +1,6 @@
 #import "JBOListController.h"
 #import "JBOItemEditor.h"
+#import "JBOEntryEditor.h"
 #import "JBOCore.h"
 #import <Preferences/PSSpecifier.h>
 #import <math.h>
@@ -122,11 +123,13 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
     self.jboEditButton = [[UIBarButtonItem alloc] initWithTitle:@"编辑" style:UIBarButtonItemStylePlain
         target:self action:@selector(jboToggleEditing)];
     __weak typeof(self) weakSelf = self;
+    UIAction *appearance = [UIAction actionWithTitle:@"入口名称与图标…" image:[UIImage systemImageNamed:@"paintbrush.pointed"]
+        identifier:nil handler:^(__kindof UIAction *action) { [weakSelf jboPresentEntryEditor]; }];
     UIAction *reset = [UIAction actionWithTitle:@"恢复全部默认…" image:[UIImage systemImageNamed:@"arrow.counterclockwise"]
         identifier:nil handler:^(__kindof UIAction *action) { [weakSelf jboConfirmResetAll]; }];
     reset.attributes = UIMenuElementAttributesDestructive;
     self.jboMoreButton = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"ellipsis.circle"]
-        menu:[UIMenu menuWithTitle:@"" children:@[reset]]];
+        menu:[UIMenu menuWithTitle:@"" children:@[appearance, reset]]];
     self.jboMoreButton.accessibilityLabel = @"更多操作";
     self.navigationItem.rightBarButtonItems = @[self.jboEditButton, self.jboMoreButton];
     [self jboConfigureHeader];
@@ -215,14 +218,15 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
     CGFloat right = MAX(20.0, table.safeAreaInsets.right + 16.0);
     CGFloat available = MAX(1, width - left - right);
     BOOL rtl = self.view.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
-    CGFloat textWidth = MAX(1, available - 88);
+    BOOL iconHidden = self.jboOverviewIcon.hidden;
+    CGFloat textWidth = MAX(1, available - (iconHidden ? 32 : 88));
     CGFloat titleHeight = ceil([self.jboOverviewTitle sizeThatFits:CGSizeMake(textWidth, CGFLOAT_MAX)].height);
     CGFloat summaryHeight = ceil([self.jboSummary sizeThatFits:CGSizeMake(textWidth, CGFLOAT_MAX)].height);
     CGFloat bodyHeight = titleHeight + 5 + summaryHeight;
     CGFloat cardHeight = MAX(88, bodyHeight + 32);
     self.jboOverview.frame = CGRectMake(left, 8, available, cardHeight);
     self.jboOverviewIcon.frame = CGRectMake(rtl ? available - 56 : 16, floor((cardHeight - 40) / 2), 40, 40);
-    CGFloat textX = rtl ? 16 : 72;
+    CGFloat textX = (rtl || iconHidden) ? 16 : 72;
     CGFloat textY = floor((cardHeight - bodyHeight) / 2);
     self.jboOverviewTitle.frame = CGRectMake(textX, textY, textWidth, titleHeight);
     self.jboSummary.frame = CGRectMake(textX, textY + titleHeight + 5, textWidth, summaryHeight);
@@ -299,6 +303,9 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
     self.jboMoreButton.enabled = !self.isEditing;
     NSUInteger total = 0, favorites = 0;
     JBOStore *store = [JBOStore sharedStore];
+    self.title = store.entryDisplayName;
+    self.jboOverviewIcon.image = store.entryIcon;
+    self.jboOverviewIcon.hidden = store.entryIconHidden;
     for (JBOItem *item in [JBOCatalog sharedCatalog].items) {
         if (!item.key.length || !item.specifier || !item.nativeOwner) continue;
         total++; if ([store isFavorite:item.key]) favorites++;
@@ -553,6 +560,19 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
 
 #pragma mark - Per-item menus and resets
 
+- (void)jboPresentEntryEditor {
+    __weak typeof(self) weakSelf = self;
+    [self jboPerformWithoutSearch:^{
+        JBOListController *host = weakSelf;
+        if (!host || host.presentedViewController) return;
+        if (host.isEditing) [host setEditing:NO animated:NO];
+        JBOEntryEditor *editor = [JBOEntryEditor new];
+        UINavigationController *navigation = [[UINavigationController alloc] initWithRootViewController:editor];
+        navigation.modalPresentationStyle = UIModalPresentationFormSheet;
+        [host presentViewController:navigation animated:YES completion:nil];
+    }];
+}
+
 - (void)jboPresentEditorForItem:(JBOItem *)item {
     __weak typeof(self) weakSelf = self;
     [self jboPerformWithoutSearch:^{
@@ -590,7 +610,7 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
         JBOListController *host = weakSelf;
         if (!host || host.presentedViewController) return;
         UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"恢复全部默认？"
-            message:@"将清除所有自定义名称、图标、收藏与两套排序；不会删除或更改插件自己的设置。"
+            message:@"将清除首页入口外观、所有自定义名称、图标、收藏与两套排序；不会删除或更改插件自己的设置。"
             preferredStyle:UIAlertControllerStyleAlert];
         [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
         [alert addAction:[UIAlertAction actionWithTitle:@"全部恢复" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {

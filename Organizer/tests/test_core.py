@@ -81,7 +81,7 @@ with tempfile.TemporaryDirectory() as td:
     subprocess.run([os.environ.get('CC','cc'),'-std=c11','-Wall','-Wextra','-Werror',
         '-I'+str(ROOT/'Sources'),str(ROOT/'tests/test_layout.c'),'-lm','-o',str(executable)],check=True)
     layout=json.loads(subprocess.check_output([str(executable)],text=True))
-    check(layout['status']=='PASS' and layout['geometry_cases']==468,'actual layout across widths, font sizes, safe areas and RTL')
+    check(layout['status']=='PASS' and layout['geometry_cases']==936,'actual layout across widths, font sizes, safe areas and RTL')
 for needle in ('JBOEntryLayoutMake','desiredHeightForWidth:table.bounds.size.width',
                'self.subtitleLabel.numberOfLines=0','self.subtitleLabel.adjustsFontForContentSizeCategory=YES',
                'UIControlEventTouchCancel','UIAccessibilityTraitButton'):
@@ -89,7 +89,29 @@ for needle in ('JBOEntryLayoutMake','desiredHeightForWidth:table.bounds.size.wid
 for needle in ('jboLayingOutHeader','UIColor.systemGroupedBackgroundColor',
                'content.imageProperties.reservedLayoutSize','%lu 个插件 · %lu 个常用'):
     check(needle in ui,'list appearance guard '+needle)
+# Entrance appearance is independent and all form changes are staged until Save.
+entry=(ROOT/'Sources/JBOEntryEditor.m').read_text()
+check('Sources/JBOEntryEditor.m' in (ROOT/'Makefile').read_text(),'entry editor is built')
+for needle in ('entryDisplayName','entryIconHidden','saveEntryName:','resetEntryAppearance'):
+    check(needle in core,'entry store API '+needle)
+check('@"entryAppearance"' in core and 'JBOValidEntryIconData' in core,'independent bounded entry state')
+check('w<=256 && h<=256' in core and 'data.length>524288' in core,'validate encoded icon dimensions and bytes')
+check('self.button.accessibilityLabel=name' in tweak,'custom entrance accessible name')
+check('self.iconView.hidden=store.entryIconHidden' in tweak,'entrance icon visibility uses persisted flag')
+check('[header refreshAppearance]' in tweak,'returning to Settings refreshes appearance')
+check('入口名称与图标…' in ui and '[weakSelf jboPresentEntryEditor]' in ui,'menu opens entry editor')
+check('self.title = store.entryDisplayName' in ui,'management title follows renamed entrance')
+check(entry.count('saveEntryName:')==1,'editor has only one atomic store save call')
+for forbidden in ('resetEntryAppearance]', 'resetAll]', 'setCustomName:', 'setIconData:'):
+    check(forbidden not in entry,'entry reset/cancel never mutates store early '+forbidden)
+for needle in ('JBOEntryPNGByteLimit', 'JBOEntryCopyBoundedImageFile', 'generation != host.jboImportGeneration',
+               'self.jboImportProgress cancel', 'host.jboHiddenSwitch.on = NO',
+               'Cancel never changes name', 'self.jboHiddenSwitch.isOn', '暂存恢复'):
+    check(needle in entry,'photo/cancel staging guard '+needle)
+check('self.jboCancelButton.enabled = !self.jboPicking && !self.jboSaving && !self.jboDismissing' in entry,'cloud import leaves Cancel usable')
+check('self.jboBusy = NO; [self jboInvalidateImport]' in entry,'cancel cloud import invalidates asynchronous completion')
+check('CGImageSourceGetStatusAtIndex(src,0)==kCGImageStatusComplete' in core,'reject metadata-only corrupt encoded pixels')
 control=(ROOT/'control').read_text()
-check('Version: 2.0.1\n' in control,'stable version newer than all test builds')
+check('Version: 2.0.2\n' in control,'stable version newer than all test builds')
 check('firmware (>= 15.0)' in control and 'firmware (<< 17.3.2)' in control,'package firmware bounds')
 print(json.dumps({'status':'PASS','checks':checks,'ordering_fuzz_cases':2000,'geometry_cases':layout['geometry_cases'],'scope':'native portable C + source guardrails, NOT iOS runtime'},ensure_ascii=False,indent=2))
