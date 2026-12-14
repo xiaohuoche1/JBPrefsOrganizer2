@@ -131,6 +131,6 @@ check('self.jboCancelButton.enabled = !self.jboPicking && !self.jboSaving && !se
 check('self.jboBusy = NO; [self jboInvalidateImport]' in entry,'cancel cloud import invalidates asynchronous completion')
 check('CGImageSourceGetStatusAtIndex(src,0)==kCGImageStatusComplete' in core,'reject metadata-only corrupt encoded pixels')
 control=(ROOT/'control').read_text()
-check('Version: 2.0.3\n' in control,'stable version newer than all test builds')
+check('Version: 2.0.5\n' in control,'stable version newer than all test builds')
 check('firmware (>= 15.0)' in control and 'firmware (<< 17.3.2)' in control,'package firmware bounds')
 print(json.dumps({'status':'PASS','checks':checks,'ordering_fuzz_cases':2000,'geometry_cases':layout['geometry_cases'],'placement_cases':placement['placement_cases'],'scope':'native portable C + source guardrails, NOT iOS runtime'},ensure_ascii=False,indent=2))

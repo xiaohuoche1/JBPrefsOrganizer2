@@ -18,6 +18,7 @@ FOUNDATION_EXPORT NSString *JBOJBPath(NSString *absolutePath);
 
 @interface JBOCatalog : NSObject
 + (instancetype)sharedCatalog;
++ (instancetype)applicationCatalog;
 - (NSArray<JBOItem *> *)items;
 // Records origin identity without altering the returned native array.
 - (NSArray *)captureNativeSpecifiers:(NSArray *)specifiers entry:(NSDictionary *)entry
@@ -29,6 +30,9 @@ FOUNDATION_EXPORT NSString *JBOJBPath(NSString *absolutePath);
 
 @interface JBOStore : NSObject
 + (instancetype)sharedStore;
++ (instancetype)applicationStore;
+- (UIImage *)defaultEntryIcon;
+- (NSString *)defaultEntryName;
 - (NSArray<NSString *> *)favoriteKeys;
 - (BOOL)isFavorite:(NSString *)key;
 - (BOOL)setFavorite:(BOOL)favorite forKey:(NSString *)key;

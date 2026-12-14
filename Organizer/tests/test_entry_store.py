@@ -23,7 +23,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = ROOT / "Sources"
-PATH_PATCH = "_statePath = JBOTestStatePath();"
+PATH_PATCH = '_statePath = apps ? [JBOTestStatePath().stringByDeletingLastPathComponent stringByAppendingPathComponent:@"Applications.plist"] : JBOTestStatePath();' 
 
 
 def extract(core, header):
@@ -52,7 +52,7 @@ def extract(core, header):
     assignments = list(re.finditer(r"\b_statePath\s*=\s*[^;\n]+;", stripped))
     need(len(assignments) == 1, "one statePath assignment, in real init")
     assignment = assignments[0].group()
-    need('@"com.jiboteng.prefsorganizer.v2"' in assignment and '@"State.plist"' in assignment,
+    need('@"com.jiboteng.prefsorganizer.v2"' in assignment and '(apps ? @"Applications.plist" : @"State.plist")' in assignment,
          "redirect only the known v2 State.plist assignment")
     patched = stripped[:assignments[0].start()] + PATH_PATCH + stripped[assignments[0].end():]
     need(patched.replace(PATH_PATCH, assignment, 1) == stripped,
@@ -239,6 +239,18 @@ static void Rejected(JBOStore *s, NSString *name, NSData *data) {
     Check([s entryIcon]==cached, @"rejection leaves cached icon usable"); PluginsUnchanged(s);
 }
 static void Cases(void) {
+    Scenario(@"applications-isolated", ^{
+        JBOStore *plugins=Store(@"dual",PluginFixture());
+        NSData *before=[NSData dataWithContentsOfFile:plugins.statePath];
+        JBOStore *apps=[[JBOStore alloc] initWithApplications:YES];
+        Check([apps.entryDisplayName isEqual:@"应用归类"] && ![apps.statePath isEqual:plugins.statePath], @"distinct app defaults and path");
+        Check([apps setFavorite:YES forKey:@"gamma"] && [apps setCustomName:@"应用甲" forKey:@"gamma"], @"write app fields");
+        Check([apps saveEntryName:@"应用集" iconData:pngSmall updateIcon:YES hidden:YES], @"app appearance");
+        JBOStore *again=[[JBOStore alloc] initWithApplications:YES];
+        Check([again.entryDisplayName isEqual:@"应用集"] && again.entryIconHidden && [again isFavorite:@"gamma"] && [again.state isEqual:apps.state], @"app reload");
+        Check([again resetAll] && [again.entryDisplayName isEqual:@"应用归类"] && ![again isFavorite:@"gamma"], @"reset apps only");
+        Check([[NSData dataWithContentsOfFile:plugins.statePath] isEqual:before], @"plugin file untouched");
+    });
     Scenario(@"defaults", ^{
         JBOStore *s=Store(@"defaults",nil);
         Check([[s entryDisplayName] isEqual:@"插件归类"], @"default entry title");
@@ -508,9 +520,9 @@ def main():
             raise RuntimeError("harness returned no valid JSON: " + run.stdout) from error
         result = {"status": "PASS" if run.returncode == 0 and runtime.get("status") == "PASS" else "FAIL",
             "mode": "macos-runtime", "source_guardrails": source, "runtime": runtime}
-        if result["status"] == "PASS" and (runtime.get("scenario_count") != 7 or runtime.get("checks", 0) < 200):
+        if result["status"] == "PASS" and (runtime.get("scenario_count") != 8 or runtime.get("checks", 0) < 200):
             result["status"] = "FAIL"
-            result["failure"] = "incomplete harness: expected seven scenarios and at least 200 real assertions"
+            result["failure"] = "incomplete harness: expected eight scenarios and at least 200 real assertions"
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0 if result["status"] == "PASS" else 1
 

@@ -62,6 +62,8 @@ static BOOL JBOValidEntryIconData(NSData *data) {
     CFRelease(src); return valid;
 }
 @interface JBOStore ()
+@property(nonatomic) BOOL applications;
+- (instancetype)initWithApplications:(BOOL)apps;
 @property(nonatomic, strong) NSMutableDictionary *state;
 @property(nonatomic, copy) NSString *statePath;
 @property(nonatomic, strong) UIImage *cachedEntryIcon;
@@ -69,10 +71,16 @@ static BOOL JBOValidEntryIconData(NSData *data) {
 @end
 @implementation JBOStore
 + (instancetype)sharedStore { static JBOStore *s; static dispatch_once_t once; dispatch_once(&once, ^{ s=[self new]; }); return s; }
-- (instancetype)init {
++ (instancetype)applicationStore {
+    static JBOStore *s; static dispatch_once_t once;
+    dispatch_once(&once, ^{ s=[[self alloc] initWithApplications:YES]; }); return s;
+}
+- (instancetype)init { return [self initWithApplications:NO]; }
+- (instancetype)initWithApplications:(BOOL)apps {
     if ((self=[super init])) {
+        _applications=apps;
         NSString *base = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES).firstObject;
-        _statePath = [[base stringByAppendingPathComponent:@"com.jiboteng.prefsorganizer.v2"] stringByAppendingPathComponent:@"State.plist"];
+        _statePath = [[base stringByAppendingPathComponent:@"com.jiboteng.prefsorganizer.v2"] stringByAppendingPathComponent:(apps ? @"Applications.plist" : @"State.plist")];
         NSDictionary *saved = [NSDictionary dictionaryWithContentsOfFile:_statePath];
         _state = [@{@"schema":@2, @"favorites":JBOUniqueStrings(saved[@"favorites"]), @"order":JBOUniqueStrings(saved[@"order"])} mutableCopy];
         for (NSString *kind in @[@"names", @"icons"]) {
@@ -146,7 +154,7 @@ static BOOL JBOValidEntryIconData(NSData *data) {
 - (UIImage *)iconForItem:(JBOItem *)item {
     NSData *data=self.state[@"icons"][item.key];
     UIImage *image=data ? [UIImage imageWithData:data scale:3] : nil;
-    return image ?: item.originalIcon ?: [UIImage systemImageNamed:@"puzzlepiece.extension.fill"];
+    return image ?: item.originalIcon ?: [UIImage systemImageNamed:(self.applications ? @"app.fill" : @"puzzlepiece.extension.fill")];
 }
 - (BOOL)setCustomName:(NSString *)name forKey:(NSString *)key {
     NSString *clean=[name stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
@@ -186,13 +194,18 @@ static BOOL JBOValidEntryIconData(NSData *data) {
     for (NSString *kind in @[@"names",@"icons"]) { NSMutableDictionary *d=[self.state[kind] mutableCopy]; [d removeObjectForKey:key]; next[kind]=d; }
     return [self commit:next];
 }
-- (NSString *)entryDisplayName { return self.state[@"entryAppearance"][@"name"] ?: @"插件归类"; }
+- (NSString *)defaultEntryName { return self.applications ? @"应用归类" : @"插件归类"; }
+- (UIImage *)defaultEntryIcon {
+    if (self.applications) return [UIImage systemImageNamed:@"square.grid.2x2.fill"];
+    return [UIImage imageWithContentsOfFile:JBOJBPath(@"/Library/Application Support/JBOOrganizer/icon@3x.png")] ?: [UIImage systemImageNamed:@"square.grid.2x2.fill"];
+}
+- (NSString *)entryDisplayName { return self.state[@"entryAppearance"][@"name"] ?: self.defaultEntryName; }
 - (BOOL)entryIconHidden { return [self.state[@"entryAppearance"][@"iconHidden"] boolValue]; }
 - (UIImage *)entryIcon {
     NSData *data=self.state[@"entryAppearance"][@"icon"];
     if (self.cachedEntryIcon && ((data==nil && self.cachedEntryIconData==nil) || [data isEqualToData:self.cachedEntryIconData])) return self.cachedEntryIcon;
     UIImage *image=data ? [UIImage imageWithData:data scale:3] : nil;
-    if (!image) image=[UIImage imageWithContentsOfFile:JBOJBPath(@"/Library/Application Support/JBOOrganizer/icon@3x.png")];
+    if (!image) image=self.defaultEntryIcon;
     self.cachedEntryIconData=data;
     self.cachedEntryIcon=image ?: [UIImage systemImageNamed:@"square.grid.2x2.fill"];
     return self.cachedEntryIcon;
@@ -202,7 +215,7 @@ static BOOL JBOValidEntryIconData(NSData *data) {
     if (clean.length>80 || (updateIcon && data && !JBOValidEntryIconData(data))) return NO;
     NSMutableDictionary *next=[self.state mutableCopy];
     NSMutableDictionary *entry=[self.state[@"entryAppearance"] mutableCopy] ?: [NSMutableDictionary dictionary];
-    if (clean.length && ![clean isEqualToString:@"插件归类"]) entry[@"name"]=clean; else [entry removeObjectForKey:@"name"];
+    if (clean.length && ![clean isEqualToString:self.defaultEntryName]) entry[@"name"]=clean; else [entry removeObjectForKey:@"name"];
     if (updateIcon) { if (data) entry[@"icon"]=data; else [entry removeObjectForKey:@"icon"]; }
     entry[@"iconHidden"]=@(hidden); next[@"entryAppearance"]=entry;
     return [self commit:next];
@@ -221,7 +234,29 @@ static BOOL JBOValidEntryIconData(NSData *data) {
 @interface PSSpecifier (JBOFilter)
 + (BOOL)environmentPassesPreferenceLoaderFilter:(NSDictionary *)filter;
 @end
+@protocol JBOInstalledApp <NSObject>
++ (instancetype)applicationProxyForIdentifier:(NSString *)identifier;
+- (NSString *)applicationIdentifier;
+- (NSString *)applicationType;
+- (BOOL)isInstalled;
+@end
+static NSString *JBOApplicationID(PSSpecifier *spec) {
+    Class<JBOInstalledApp> cls=(Class<JBOInstalledApp>)NSClassFromString(@"LSApplicationProxy");
+    if (![cls respondsToSelector:@selector(applicationProxyForIdentifier:)]) return nil;
+    for (NSString *field in @[@"appBundleID",@"applicationBundleID",@"bundleIdentifier",@"applicationIdentifier",@"bundleID",@"appID",@"identifier",@"id",@"bundle"]) {
+        NSString *key=JBOString([field isEqual:@"identifier"] ? spec.identifier : [spec propertyForKey:field]);
+        if (![key containsString:@"."] || [key.lowercaseString hasPrefix:@"com.apple."] || [key containsString:@"/"] || key.length>255) continue;
+        @try {
+            id<JBOInstalledApp> app=[cls applicationProxyForIdentifier:key];
+            if ([app respondsToSelector:@selector(applicationIdentifier)] && [app.applicationIdentifier isEqual:key] &&
+                [app respondsToSelector:@selector(applicationType)] && [app.applicationType isEqual:@"User"] &&
+                (![app respondsToSelector:@selector(isInstalled)] || app.isInstalled)) return key;
+        } @catch (NSException *exception) { continue; }
+    }
+    return nil;
+}
 @interface JBOCatalog ()
+- (void)publishItems:(NSArray<JBOItem *> *)newItems;
 @property(nonatomic, copy) NSArray *rootSnapshot;
 @property(nonatomic, weak) PSListController *rootOwner;
 @property(nonatomic, copy) NSArray<JBOItem *> *catalogItems;
@@ -325,6 +360,10 @@ static NSArray<NSDictionary *> *JBORegistrations(void) {
     return records;
 }
 @implementation JBOCatalog
++ (instancetype)applicationCatalog {
+    static JBOCatalog *c; static dispatch_once_t once;
+    dispatch_once(&once, ^{ c=[self new]; c.catalogItems=@[]; }); return c;
+}
 + (instancetype)sharedCatalog {
     static JBOCatalog *c; static dispatch_once_t once;
     dispatch_once(&once, ^{ c=[self new]; c.catalogItems=@[]; }); return c;
@@ -356,12 +395,22 @@ static NSArray<NSDictionary *> *JBORegistrations(void) {
     NSArray *registrations=JBORegistrations(); NSMutableSet *registered=[NSMutableSet set];
     for (NSDictionary *r in registrations) if ([r[@"bundle"] length]) [registered addObject:r[@"bundle"]];
     NSMutableArray *newItems=[NSMutableArray array]; NSMutableSet *keys=[NSMutableSet set];
+    NSMutableArray *apps=[NSMutableArray array]; NSMutableSet *appKeys=[NSMutableSet set];
     NSMutableDictionary *ordinals=[NSMutableDictionary dictionary];
     for (id obj in specifiers) {
         if (![obj isKindOfClass:PSSpecifier.class]) continue;
         PSSpecifier *s=obj;
         NSString *identity=objc_getAssociatedObject(s,JBOOriginIdentityKey);
-        if (s.cellType!=PSLinkCell || (!identity && !JBOIsTweak(s,registered))) continue;
+        if (s.cellType!=PSLinkCell) continue;
+        if (!identity && !JBOIsTweak(s,registered)) {
+            NSString *appID=JBOApplicationID(s);
+            if (appID.length && ![appKeys containsObject:appID]) {
+                JBOItem *app=JBOMakeItem(s,[@"app:" stringByAppendingString:appID]);
+                if (!s.name.length) app.originalName=appID;
+                app.nativeOwner=owner; [apps addObject:app]; [appKeys addObject:appID];
+            }
+            continue;
+        }
         NSString *bundle=JBOBundleName(s);
         if ([bundle isEqual:@"POPreferences"] || [bundle hasPrefix:@"JBPrefsOrganizer"]) continue;
         // Fallback when PreferenceLoader ran before our capture hook: read registrations only.
@@ -388,6 +437,10 @@ static NSArray<NSDictionary *> *JBORegistrations(void) {
         JBOItem *item=JBOMakeItem(s,identity); if (!item || [keys containsObject:item.key]) continue;
         item.nativeOwner=owner; [keys addObject:item.key]; [newItems addObject:item];
     }
+    [[JBOCatalog applicationCatalog] publishItems:apps];
+    [self publishItems:newItems];
+}
+- (void)publishItems:(NSArray<JBOItem *> *)newItems {
     BOOL changed=newItems.count!=self.catalogItems.count;
     if (!changed) for (NSUInteger n=0;n<newItems.count;n++) {
         JBOItem *a=newItems[n],*b=self.catalogItems[n];
