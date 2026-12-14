@@ -1,7 +1,7 @@
-name: Organizer 2.0.3 native row - Xcode
+name: Organizer 2.0.3 joined row - Xcode
 on:
   push:
-    branches: [tmp/organizer-203-row]
+    branches: [tmp/organizer-203-joined]
     paths: [Organizer/**, .github/workflows/organizer-v2.yml]
 permissions:
   contents: read
@@ -60,7 +60,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: JiboOrganizer-203-native-row
+          name: JiboOrganizer-203-joined
           path: |
             Organizer/dist/
             Organizer/*-build.log
