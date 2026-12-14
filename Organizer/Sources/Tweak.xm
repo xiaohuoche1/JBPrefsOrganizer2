@@ -14,6 +14,7 @@
 @property(nonatomic, strong) UITableViewCell *accessoryRow;
 @property(nonatomic, strong) UIView *divider;
 @property(nonatomic, strong) UIView *joinFill;
+@property(nonatomic, strong) UIView *rightFill;
 @property(nonatomic) BOOL joined;
 - (instancetype)initWithTarget:(id)target;
 - (CGFloat)desiredHeightForWidth:(CGFloat)width;
@@ -54,6 +55,9 @@
         self.joinFill=[UIView new]; self.joinFill.userInteractionEnabled=NO;
         self.joinFill.backgroundColor=UIColor.secondarySystemGroupedBackgroundColor;
         [self addSubview:self.joinFill];
+        self.rightFill=[UIView new]; self.rightFill.userInteractionEnabled=NO;
+        self.rightFill.backgroundColor=UIColor.secondarySystemGroupedBackgroundColor;
+        [self addSubview:self.rightFill];
         for (UIView *v in @[self.accessoryRow,self.iconView,self.titleLabel,self.divider]) { v.userInteractionEnabled=NO; v.isAccessibilityElement=NO; [self.button addSubview:v]; }
         [self refreshFonts]; [self refreshAppearance];
         [self addSubview:self.button];
@@ -108,7 +112,9 @@
     self.divider.hidden=self.joinFill.hidden=!self.joined;
     self.divider.frame=CGRectMake(rtl ? 0 : lead,layout.height-pixel,MAX(0,layout.width-lead),pixel);
     // Back the two rounded shoulders, never cover an icon or intercept a tap.
-    self.joinFill.frame=CGRectMake(layout.x,layout.height,layout.width,15);
+    self.rightFill.hidden=!self.joined;
+    self.joinFill.frame=CGRectMake(layout.x,layout.height,15,15);
+    self.rightFill.frame=CGRectMake(layout.x+layout.width-15,layout.height,15,15);
 }
 @end
 
