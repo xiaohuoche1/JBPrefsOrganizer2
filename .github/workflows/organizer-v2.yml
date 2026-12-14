@@ -1,7 +1,7 @@
-name: Organizer 2.0.5 dual - Xcode
+name: Organizer 2.0.5 application icons - Xcode
 on:
   push:
-    branches: [tmp/organizer-205-apps]
+    branches: [tmp/organizer-205-icons]
     paths: [Organizer/**, .github/workflows/organizer-v2.yml]
 permissions:
   contents: read
@@ -60,7 +60,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: JiboOrganizer-205-dual
+          name: JiboOrganizer-205-icons
           path: |
             Organizer/dist/
             Organizer/*-build.log
