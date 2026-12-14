@@ -1,13 +1,10 @@
-name: Organizer 2.0.3 - Xcode ABI checks
+name: Organizer 2.0.3 native row - Xcode
 on:
   push:
-    branches: [tmp/organizer-2.0.3-crashfix]
+    branches: [tmp/organizer-203-row]
     paths: [Organizer/**, .github/workflows/organizer-v2.yml]
 permissions:
   contents: read
-concurrency:
-  group: organizer-v2-${{ github.ref }}
-  cancel-in-progress: false
 jobs:
   build:
     runs-on: macos-latest
@@ -18,12 +15,12 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
-      - name: Install packaging tools
+      - name: Packaging tools
         run: |
           set -euo pipefail
           brew install ldid dpkg make
           echo "$(brew --prefix make)/libexec/gnubin" >> "$GITHUB_PATH"
-      - name: Pinned roothide Theos and Apple Xcode toolchain
+      - name: Pinned Theos and Apple Xcode
         run: |
           set -euo pipefail
           export THEOS="$HOME/theos"
@@ -40,37 +37,30 @@ jobs:
           echo "THEOS=$THEOS" >> "$GITHUB_ENV"
           { sw_vers; xcodebuild -version; xcrun clang --version; echo "SDK $SDK_VER"; git -C "$THEOS" rev-parse HEAD; } | tee toolchain.txt
           git -C "$THEOS" submodule status --recursive > theos-submodules.txt
-      - name: Test the real portable sorting core and source guardrails
+      - name: Layout and storage tests
         run: |
           set -euo pipefail
           python3 tests/test_core.py | tee core-tests.json
           python3 tests/test_entry_store.py | tee entry-store-tests.json
-      - name: Build the two user-requested schemes
+      - name: Dual builds and verification
         run: |
           set -euo pipefail
-          rm -rf dist packages
           mkdir -p dist
           for SCHEME in rootless roothide; do
             rm -rf packages
             make clean package THEOS_PACKAGE_SCHEME="$SCHEME" THEOS_PACKAGE_DEBUG=0 2>&1 | tee "$SCHEME-build.log"
-            COUNT=$(find packages -name '*.deb' -type f | wc -l | tr -d ' ')
-            test "$COUNT" = 1
-            DEB=$(find packages -name '*.deb' -type f)
-            cp "$DEB" "dist/JiboOrganizer_2.0.3_$SCHEME.deb"
+            test "$(find packages -name '*.deb' -type f | wc -l | tr -d ' ')" = 1
+            cp packages/*.deb "dist/JiboOrganizer_2.0.3_$SCHEME.deb"
             python3 tests/verify_deb.py "dist/JiboOrganizer_2.0.3_$SCHEME.deb" "$SCHEME" 2>&1 | tee "$SCHEME-verification.log"
           done
           git -C .. archive --format=zip HEAD Organizer .github/workflows/organizer-v2.yml > dist/Organizer_2.0.3_source.zip
-          cp core-tests.json entry-store-tests.json theos-submodules.txt toolchain.txt dist/
-          cp README.md dist/README.md
-          cp RELEASE_NOTES.md dist/RELEASE_NOTES.md
-          cp *-build.log *-verification.log dist/
+          cp core-tests.json entry-store-tests.json theos-submodules.txt toolchain.txt README.md RELEASE_NOTES.md *-build.log *-verification.log dist/
           git rev-parse HEAD > dist/SOURCE_COMMIT
           (cd dist && shasum -a 256 JiboOrganizer_*.deb Organizer_2.0.3_source.zip > SHA256SUMS)
-      - name: Preserve build artifacts and diagnostics
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: JiboOrganizer-2.0.3-two-schemes-${{ github.run_id }}-${{ github.run_attempt }}
+          name: JiboOrganizer-203-native-row
           path: |
             Organizer/dist/
             Organizer/*-build.log
