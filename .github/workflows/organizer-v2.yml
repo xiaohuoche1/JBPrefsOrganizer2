@@ -1,7 +1,7 @@
-name: Organizer 2.0.5 application icons - Xcode
+name: Organizer dual adaptive geometry
 on:
   push:
-    branches: [tmp/organizer-205-icons]
+    branches: [tmp/organizer-205-fit]
     paths: [Organizer/**, .github/workflows/organizer-v2.yml]
 permissions:
   contents: read
