@@ -1,0 +1,25 @@
+name: Retrieve verified 205 artifact
+on:
+  push:
+    branches: [tmp/organizer-205-apps]
+    paths: [.github/workflows/retrieve205.yml]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  retrieve:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Copy exact verified public build to temporary transfer branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          gh api repos/xiaohuoche1/JBPrefsOrganizer2/actions/artifacts/16798546203/zip > Organizer205.zip
+          echo 'b1eaaf22a7c64aa0361351fc92665814a3f707aba526aea2cb4ae462abedb5da  Organizer205.zip' | sha256sum -c -
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -f Organizer205.zip
+          git commit -m 'Temporary export for verified build 49363466293'
+          git push origin HEAD:refs/heads/tmp/transfer-49363466293
