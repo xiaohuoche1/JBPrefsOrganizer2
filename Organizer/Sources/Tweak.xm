@@ -5,7 +5,7 @@
 #import "JBOPlacement.h"
 
 // Network header, with the account footer retained as fallback. No new rows.
-@interface JBOHeader : UIView
+@interface JBOEntryRow : UIView
 @property(nonatomic, strong) UIControl *button;
 @property(nonatomic, strong) UILabel *titleLabel;
 @property(nonatomic) UIEdgeInsets entryInsets;
@@ -16,24 +16,26 @@
 @property(nonatomic, strong) UIView *joinFill;
 @property(nonatomic, strong) UIView *rightFill;
 @property(nonatomic) BOOL joined;
-- (instancetype)initWithTarget:(id)target;
+@property(nonatomic) BOOL applications;
+- (instancetype)initWithTarget:(id)target applications:(BOOL)apps;
 - (CGFloat)desiredHeightForWidth:(CGFloat)width;
 - (JBOEntryLayout)entryLayoutForWidth:(CGFloat)width;
 - (void)refreshFonts;
 - (void)refreshAppearance;
 @end
-@implementation JBOHeader
-- (instancetype)initWithTarget:(id)target {
+@implementation JBOEntryRow
+- (instancetype)initWithTarget:(id)target applications:(BOOL)apps {
     if ((self=[super initWithFrame:CGRectMake(0,0,390,80)])) {
+        self.applications=apps;
         self.backgroundColor=UIColor.clearColor;
         self.button=[UIControl new]; self.button.backgroundColor=UIColor.secondarySystemGroupedBackgroundColor;
         self.button.layer.cornerRadius=10; self.button.layer.cornerCurve=kCACornerCurveContinuous;
         self.button.clipsToBounds=YES;
-        [self.button addTarget:target action:NSSelectorFromString(@"jboOpenOrganizer") forControlEvents:UIControlEventTouchUpInside];
+        [self.button addTarget:target action:NSSelectorFromString(apps ? @"jboOpenApplications" : @"jboOpenOrganizer") forControlEvents:UIControlEventTouchUpInside];
         [self.button addTarget:self action:@selector(pressBegan) forControlEvents:UIControlEventTouchDown|UIControlEventTouchDragEnter];
         [self.button addTarget:self action:@selector(pressEnded) forControlEvents:UIControlEventTouchUpInside|UIControlEventTouchUpOutside|UIControlEventTouchCancel|UIControlEventTouchDragExit];
         self.button.isAccessibilityElement=YES; self.button.accessibilityLabel=@"插件归类";
-        self.button.accessibilityHint=@"打开插件收藏、排序与名称图标管理"; self.button.accessibilityTraits=UIAccessibilityTraitButton;
+        self.button.accessibilityHint=apps ? @"打开应用收藏、排序与名称图标管理" : @"打开插件收藏、排序与名称图标管理"; self.button.accessibilityTraits=UIAccessibilityTraitButton;
         self.titleLabel=[UILabel new]; self.titleLabel.text=@"插件归类";
         self.titleLabel.adjustsFontForContentSizeCategory=YES; self.titleLabel.numberOfLines=0;
         self.titleLabel.textColor=UIColor.labelColor; self.titleLabel.textAlignment=NSTextAlignmentNatural;
@@ -65,7 +67,7 @@
     return self;
 }
 - (void)refreshAppearance {
-    JBOStore *store=[JBOStore sharedStore];
+    JBOStore *store=self.applications ? [JBOStore applicationStore] : [JBOStore sharedStore];
     NSString *name=store.entryDisplayName;
     if (![self.titleLabel.text isEqualToString:name]) self.titleLabel.text=name;
     self.button.accessibilityLabel=name;
@@ -96,25 +98,64 @@
 }
 - (CGFloat)desiredHeightForWidth:(CGFloat)width {
     JBOEntryLayout layout=[self entryLayoutForWidth:width];
-    return layout.height+(self.joined ? 0 : 20);
+    return layout.height;
 }
 - (void)layoutSubviews {
     [super layoutSubviews]; CGFloat w=self.bounds.size.width;
     JBOEntryLayout layout=[self entryLayoutForWidth:w];
-    self.button.layer.maskedCorners=self.joined ? (kCALayerMinXMinYCorner|kCALayerMaxXMinYCorner) : (kCALayerMinXMinYCorner|kCALayerMaxXMinYCorner|kCALayerMinXMaxYCorner|kCALayerMaxXMaxYCorner);
-    self.button.frame=CGRectMake(layout.x,self.joined ? 0 : 12,layout.width,layout.height);
+    self.button.layer.maskedCorners=!self.applications ? (kCALayerMinXMinYCorner|kCALayerMaxXMinYCorner) :
+        (self.joined ? 0 : (kCALayerMinXMaxYCorner|kCALayerMaxXMaxYCorner));
+    self.button.frame=CGRectMake(layout.x,0,layout.width,layout.height);
     self.iconView.frame=CGRectMake(layout.iconX,layout.iconY,JBOIconSide,JBOIconSide);
     self.titleLabel.frame=CGRectMake(layout.textX,layout.textY,layout.textWidth,layout.titleHeight);
     self.accessoryRow.frame=self.button.bounds;
     BOOL rtl=self.effectiveUserInterfaceLayoutDirection==UIUserInterfaceLayoutDirectionRightToLeft;
     CGFloat pixel=1.0/MAX(1.0,self.traitCollection.displayScale);
     CGFloat lead=self.iconView.hidden ? 20 : 64;
-    self.divider.hidden=self.joinFill.hidden=!self.joined;
+    self.divider.hidden=self.applications && !self.joined;
+    self.joinFill.hidden=!self.applications || !self.joined;
     self.divider.frame=CGRectMake(rtl ? 0 : lead,layout.height-pixel,MAX(0,layout.width-lead),pixel);
     // Back the two rounded shoulders, never cover an icon or intercept a tap.
-    self.rightFill.hidden=!self.joined;
+    self.rightFill.hidden=self.joinFill.hidden;
     self.joinFill.frame=CGRectMake(layout.x,layout.height,15,15);
     self.rightFill.frame=CGRectMake(layout.x+layout.width-15,layout.height,15,15);
+}
+@end
+
+@interface JBOHeader : UIView
+@property(nonatomic,strong) JBOEntryRow *plugins;
+@property(nonatomic,strong) JBOEntryRow *apps;
+@property(nonatomic) UIEdgeInsets entryInsets;
+@property(nonatomic) CGFloat tableWidth;
+@property(nonatomic) BOOL joined;
+@end
+@implementation JBOHeader
+- (instancetype)initWithTarget:(id)target {
+    if ((self=[super initWithFrame:CGRectZero])) {
+        self.plugins=[[JBOEntryRow alloc] initWithTarget:target applications:NO];
+        self.apps=[[JBOEntryRow alloc] initWithTarget:target applications:YES];
+        [self addSubview:self.plugins]; [self addSubview:self.apps];
+    }
+    return self;
+}
+- (void)refreshFonts { [self.plugins refreshFonts]; [self.apps refreshFonts]; }
+- (void)refreshAppearance { [self.plugins refreshAppearance]; [self.apps refreshAppearance]; }
+- (void)syncRows {
+    self.plugins.tableWidth=self.apps.tableWidth=self.tableWidth;
+    self.plugins.entryInsets=self.apps.entryInsets=self.entryInsets;
+    self.plugins.joined=self.apps.joined=self.joined;
+}
+- (CGFloat)desiredHeightForWidth:(CGFloat)width {
+    [self syncRows];
+    return [self.plugins desiredHeightForWidth:width]+[self.apps desiredHeightForWidth:width]+(self.joined ? 0 : 20);
+}
+- (void)layoutSubviews {
+    [super layoutSubviews]; [self syncRows];
+    CGFloat w=self.bounds.size.width, y=self.joined ? 0 : 12;
+    CGFloat first=[self.plugins desiredHeightForWidth:w];
+    self.plugins.frame=CGRectMake(0,y,w,first);
+    self.apps.frame=CGRectMake(0,y+first,w,[self.apps desiredHeightForWidth:w]);
+    [self.plugins setNeedsLayout]; [self.apps setNeedsLayout];
 }
 @end
 
@@ -237,7 +278,8 @@ static void JBOInstallEntryFooter(PSListController *root, BOOL returning) {
 
 static BOOL JBOConcealsRootRow(PSListController *root, NSIndexPath *path) {
     if (!path) return NO;
-    return [[JBOCatalog sharedCatalog] isConcealedSpecifier:[root specifierAtIndexPath:path]];
+    PSSpecifier *spec=[root specifierAtIndexPath:path];
+    return [[JBOCatalog sharedCatalog] isConcealedSpecifier:spec] || [[JBOCatalog applicationCatalog] isConcealedSpecifier:spec];
 }
 // Never query UITableView row counts or section geometry from layout delegates.
 // Use the recorded section; never search native rows inside a sizing delegate.
@@ -338,6 +380,15 @@ static BOOL JBOConcealsRootRow(PSListController *root, NSIndexPath *path) {
     PSListController *root=(PSListController *)self;
     [[JBOCatalog sharedCatalog] receiveRootSpecifiers:[root specifiers] owner:root];
     JBOListController *controller=[JBOListController new];
+    controller.parentController=root; controller.rootController=root.rootController;
+    [root showController:controller];
+}
+%new
+- (void)jboOpenApplications {
+    PSListController *root=(PSListController *)self;
+    [[JBOCatalog sharedCatalog] receiveRootSpecifiers:[root specifiers] owner:root];
+    JBOListController *controller=[JBOListController new];
+    controller.applications=YES;
     controller.parentController=root; controller.rootController=root.rootController;
     [root showController:controller];
 }
