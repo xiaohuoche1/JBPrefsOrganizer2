@@ -1,0 +1,70 @@
+name: Prepare native row layout
+on:
+  push:
+    branches: [tmp/organizer-203-row]
+    paths: [.github/workflows/prepare-native-row.yml]
+permissions:
+  contents: write
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - working-directory: Organizer
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          def edit(file, pairs):
+              p=Path(file)
+              text=p.read_text()
+              for a,b in pairs:
+                  assert a in text,a
+                  text=text.replace(a,b)
+              p.write_text(text)
+          edit('Sources/JBOLayout.h',[
+          ('static inline JBOEntryLayout JBOEntryLayoutMake', '''// A grouped footer may already be inset. Subtract only the missing inset.
+          static inline double JBORowInset(double tableWidth, double hostWidth, double safe) {
+              double consumed=fmax(0.0,(tableWidth-hostWidth)/2.0);
+              return fmax(0.0,fmax(20.0,safe+16.0)-consumed);
+          }
+          enum { JBOIconSide=29 };
+          static inline JBOEntryLayout JBOEntryLayoutMake'''),
+          ('double safeLeft, double safeRight,','double insetLeft, double insetRight,'),
+          ('fmax(20.0, safeLeft + 16.0)','insetLeft'),('fmax(20.0, safeRight + 16.0)','insetRight'),
+          ('52.0 : 108.0','57.0 : 101.0'),('iconHidden ? 48.0 : 56.0','49.0'),
+          ('36.0 : (iconHidden ? 16.0 : 72.0)','37.0 : (iconHidden ? 20.0 : 64.0)'),
+          ('56.0 : 16.0','49.0 : 20.0'),('floor((r.height - 40.0) / 2.0)','(r.height - JBOIconSide) / 2.0'),
+          ('19.0 : r.width - 28.0','20.0 : r.width - 29.0')])
+          edit('Sources/Tweak.xm',[
+          ('@property(nonatomic) UIEdgeInsets entryInsets;','@property(nonatomic) UIEdgeInsets entryInsets;\n@property(nonatomic) CGFloat tableWidth;'),
+          ('button.layer.cornerRadius=18','button.layer.cornerRadius=10'),('iconView.layer.cornerRadius=10','iconView.layer.cornerRadius=6.5'),
+          ('UIFontTextStyleHeadline','UIFontTextStyleBody'),('UIFontWeightSemibold','UIFontWeightRegular'),
+          ('    JBOEntryLayout layout=JBOEntryLayoutMake','    CGFloat left=JBORowInset(self.tableWidth,width,self.entryInsets.left);\n    CGFloat right=JBORowInset(self.tableWidth,width,self.entryInsets.right);\n    JBOEntryLayout layout=JBOEntryLayoutMake'),
+          ('width,self.entryInsets.left,self.entryInsets.right,','width,left,right,'),
+          ('layout.iconY,40,40','layout.iconY,JBOIconSide,JBOIconSide'),
+          ('card.entryInsets=table.safeAreaInsets;', '''CGFloat width=table.bounds.size.width;
+              UIEdgeInsets safe=table.safeAreaInsets;
+              if (card.tableWidth!=width || !UIEdgeInsetsEqualToEdgeInsets(card.entryInsets,safe)) {
+                  card.tableWidth=width; card.entryInsets=safe; [card setNeedsLayout];
+              }''')])
+          edit('tests/test_layout.c',[
+          ('    unsigned cases=0;', '''    unsigned cases=0;
+              for (int host=390; host<=430; host+=2) {
+                  double inset=JBORowInset(430,host,0);
+                  JBOEntryLayout r=JBOEntryLayoutMake(host,inset,inset,21,0,0);
+                  double edge=(430-host)/2.0+r.x;
+                  assert(edge==20 && r.width==390 && r.height==49);
+                  assert(JBOIconSide==29 && edge+r.iconX==40 && r.iconY==10);
+                  assert(edge+r.textX==84 && r.chevronX+9==370);
+              }'''),
+          ('double th=heights[h];','double th=heights[h];\n                double inset=JBORowInset(widths[w],widths[w],safe);'),
+          ('widths[w],safe,safe,','widths[w],inset,inset,'),('(hidden ? 48 : 56)','49'),('a.iconX+40','a.iconX+29'),('a.iconY+40','a.iconY+29'),
+          ('36.0 : 16.0','37.0 : 20.0'),('shown.textWidth+56','shown.textWidth+44'),('29+16','29+15'),('a.textWidth+16','a.textWidth+15')])
+          edit('RELEASE_NOTES.md',[('# 季伯归类 2.0.3','# 季伯归类 2.0.3 · 原生行\n\n同版本重新安装。按 430 pt 设置页对齐：左右 20 pt、单行 49 pt、图标 29 pt、正文起点 84 pt。保留长标题换行和原有偏好。以下为原版说明。')])
+          PY
+          python3 tests/test_core.py
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add Sources/JBOLayout.h Sources/Tweak.xm tests/test_layout.c RELEASE_NOTES.md
+          git commit -m 'Align organizer with Settings network row, including 29pt icon and body text'
+          git push origin HEAD:refs/heads/tmp/organizer-203-row
