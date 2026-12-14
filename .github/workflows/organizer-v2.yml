@@ -1,7 +1,7 @@
-name: Organizer 2.0.3 joined row - Xcode
+name: Organizer 2.0.5 dual - Xcode
 on:
   push:
-    branches: [tmp/organizer-203-joined]
+    branches: [tmp/organizer-205-apps]
     paths: [Organizer/**, .github/workflows/organizer-v2.yml]
 permissions:
   contents: read
@@ -15,6 +15,11 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+      - name: Layout and storage tests
+        run: |
+          set -euo pipefail
+          python3 tests/test_core.py | tee core-tests.json
+          python3 tests/test_entry_store.py 2>&1 | tee entry-store-tests.json
       - name: Packaging tools
         run: |
           set -euo pipefail
@@ -37,11 +42,6 @@ jobs:
           echo "THEOS=$THEOS" >> "$GITHUB_ENV"
           { sw_vers; xcodebuild -version; xcrun clang --version; echo "SDK $SDK_VER"; git -C "$THEOS" rev-parse HEAD; } | tee toolchain.txt
           git -C "$THEOS" submodule status --recursive > theos-submodules.txt
-      - name: Layout and storage tests
-        run: |
-          set -euo pipefail
-          python3 tests/test_core.py | tee core-tests.json
-          python3 tests/test_entry_store.py | tee entry-store-tests.json
       - name: Dual builds and verification
         run: |
           set -euo pipefail
@@ -50,17 +50,17 @@ jobs:
             rm -rf packages
             make clean package THEOS_PACKAGE_SCHEME="$SCHEME" THEOS_PACKAGE_DEBUG=0 2>&1 | tee "$SCHEME-build.log"
             test "$(find packages -name '*.deb' -type f | wc -l | tr -d ' ')" = 1
-            cp packages/*.deb "dist/JiboOrganizer_2.0.3_$SCHEME.deb"
-            python3 tests/verify_deb.py "dist/JiboOrganizer_2.0.3_$SCHEME.deb" "$SCHEME" 2>&1 | tee "$SCHEME-verification.log"
+            cp packages/*.deb "dist/JiboOrganizer_2.0.5_$SCHEME.deb"
+            python3 tests/verify_deb.py "dist/JiboOrganizer_2.0.5_$SCHEME.deb" "$SCHEME" 2>&1 | tee "$SCHEME-verification.log"
           done
-          git -C .. archive --format=zip HEAD Organizer .github/workflows/organizer-v2.yml > dist/Organizer_2.0.3_source.zip
+          git -C .. archive --format=zip HEAD Organizer .github/workflows/organizer-v2.yml > dist/Organizer_2.0.5_source.zip
           cp core-tests.json entry-store-tests.json theos-submodules.txt toolchain.txt README.md RELEASE_NOTES.md *-build.log *-verification.log dist/
           git rev-parse HEAD > dist/SOURCE_COMMIT
-          (cd dist && shasum -a 256 JiboOrganizer_*.deb Organizer_2.0.3_source.zip > SHA256SUMS)
+          (cd dist && shasum -a 256 JiboOrganizer_*.deb Organizer_2.0.5_source.zip > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: JiboOrganizer-203-joined
+          name: JiboOrganizer-205-dual
           path: |
             Organizer/dist/
             Organizer/*-build.log
