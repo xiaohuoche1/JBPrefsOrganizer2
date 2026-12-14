@@ -61,6 +61,8 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
 @end
 
 @implementation JBOListController
+- (JBOStore *)jboStore { return self.applications ? [JBOStore applicationStore] : [JBOStore sharedStore]; }
+- (JBOCatalog *)jboCatalog { return self.applications ? [JBOCatalog applicationCatalog] : [JBOCatalog sharedCatalog]; }
 
 - (UITableView *)jboTable { return self.jboTableView; }
 
@@ -80,15 +82,15 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
 }
 
 - (NSString *)jboNameForItem:(JBOItem *)item {
-    NSString *name = JBOUITrim([[JBOStore sharedStore] displayNameForItem:item]);
+    NSString *name = JBOUITrim([self.jboStore displayNameForItem:item]);
     if (!name.length) name = JBOUITrim(item.originalName);
     if (!name.length) name = JBOUITrim(item.specifier.name);
-    return name.length ? name : (item.key.length ? item.key : @"未命名插件");
+    return name.length ? name : (item.key.length ? item.key : (self.applications ? @"未命名应用" : @"未命名插件"));
 }
 
 - (void)jboRebuildVisibleItems {
-    JBOStore *store=[JBOStore sharedStore];
-    NSArray<JBOItem *> *items=[store orderedItems:[JBOCatalog sharedCatalog].items favoritesOnly:!self.jboShowingAll];
+    JBOStore *store=self.jboStore;
+    NSArray<JBOItem *> *items=[store orderedItems:self.jboCatalog.items favoritesOnly:!self.jboShowingAll];
     self.jboVisibleItems=[NSMutableArray array];
     NSString *query=JBOUITrim(self.jboQuery);
     for (JBOItem *item in items) {
@@ -108,7 +110,8 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.title = @"插件归类";
+    self.title = self.jboStore.entryDisplayName;
+    self.jboShowingAll = !self.jboStore.favoriteKeys.count;
     self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
     self.navigationItem.backButtonTitle = @"归类";
     self.definesPresentationContext = YES;
@@ -117,7 +120,7 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
     self.jboSearch.delegate = self;
     self.jboSearch.obscuresBackgroundDuringPresentation = NO;
     self.jboSearch.hidesNavigationBarDuringPresentation = NO;
-    self.jboSearch.searchBar.placeholder = @"搜索插件名称、原名";
+    self.jboSearch.searchBar.placeholder = (self.applications ? @"搜索应用名称、原名" : @"搜索插件名称、原名");
     self.navigationItem.searchController = self.jboSearch;
     self.navigationItem.hidesSearchBarWhenScrolling = NO;
     self.jboEditButton = [[UIBarButtonItem alloc] initWithTitle:@"编辑" style:UIBarButtonItemStylePlain
@@ -135,8 +138,8 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
     [self jboConfigureHeader];
     [self jboRebuildVisibleItems];
     NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
-    [center addObserver:self selector:@selector(jboModelChanged:) name:JBOCatalogDidChangeNotification object:nil];
-    [center addObserver:self selector:@selector(jboModelChanged:) name:JBOStoreDidChangeNotification object:nil];
+    [center addObserver:self selector:@selector(jboModelChanged:) name:JBOCatalogDidChangeNotification object:self.jboCatalog];
+    [center addObserver:self selector:@selector(jboModelChanged:) name:JBOStoreDidChangeNotification object:self.jboStore];
     [self jboUpdateChrome];
     [self jboUpdateEmptyState];
 }
@@ -156,7 +159,7 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
     self.jboModes = [[UISegmentedControl alloc] initWithItems:@[@"常用", @"全部"]];
     self.jboModes.selectedSegmentIndex = self.jboShowingAll ? 1 : 0;
     [self.jboModes setTitleTextAttributes:@{NSFontAttributeName:[UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline]} forState:UIControlStateNormal];
-    self.jboModes.accessibilityLabel = @"插件列表范围";
+    self.jboModes.accessibilityLabel = (self.applications ? @"应用列表范围" : @"插件列表范围");
     [self.jboModes addTarget:self action:@selector(jboModeChanged:) forControlEvents:UIControlEventValueChanged];
     self.jboHint = [[UILabel alloc] init];
     self.jboHint.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
@@ -302,15 +305,15 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
     self.jboModes.enabled = !self.isEditing;
     self.jboMoreButton.enabled = !self.isEditing;
     NSUInteger total = 0, favorites = 0;
-    JBOStore *store = [JBOStore sharedStore];
+    JBOStore *store = self.jboStore;
     self.title = store.entryDisplayName;
     self.jboOverviewIcon.image = store.entryIcon;
     self.jboOverviewIcon.hidden = store.entryIconHidden;
-    for (JBOItem *item in [JBOCatalog sharedCatalog].items) {
+    for (JBOItem *item in self.jboCatalog.items) {
         if (!item.key.length || !item.specifier || !item.nativeOwner) continue;
         total++; if ([store isFavorite:item.key]) favorites++;
     }
-    self.jboSummary.text = [NSString stringWithFormat:@"%lu 个插件 · %lu 个常用", (unsigned long)total, (unsigned long)favorites];
+    self.jboSummary.text = [NSString stringWithFormat:(self.applications ? @"%lu 个应用 · %lu 个常用" : @"%lu 个插件 · %lu 个常用"), (unsigned long)total, (unsigned long)favorites];
     self.jboHint.text = searching ? [NSString stringWithFormat:@"找到 %lu 个结果；支持原名与自定义名称。", (unsigned long)self.jboVisibleItems.count] :
         (self.isEditing ? @"拖动右侧手柄调整顺序，调整会自动保存。" :
         @"点星标加入常用 · 左滑或长按编辑名称与图标");
@@ -323,14 +326,14 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
     NSString *title;
     NSString *message;
     if (JBOUITrim(self.jboQuery).length) {
-        title = @"没有匹配的插件";
+        title = (self.applications ? @"没有匹配的应用" : @"没有匹配的插件");
         message = @"试试其他名称，或清除搜索条件。";
-    } else if (!self.jboShowingAll && [JBOCatalog sharedCatalog].items.count) {
-        title = @"还没有常用插件";
-        message = @"切换到「全部」，点插件右侧星标即可加入常用。";
+    } else if (!self.jboShowingAll && self.jboCatalog.items.count) {
+        title = (self.applications ? @"还没有常用应用" : @"还没有常用插件");
+        message = (self.applications ? @"切换到「全部」，点应用右侧星标即可加入常用。" : @"切换到「全部」，点插件右侧星标即可加入常用。");
     } else {
-        title = @"暂未发现插件入口";
-        message = @"这里只显示已注册的越狱插件设置。安装后返回本页可重新发现；不会加载未注册的散装设置包。";
+        title = (self.applications ? @"暂未发现应用入口" : @"暂未发现插件入口");
+        message = (self.applications ? @"这里只显示设置首页中可确认已安装的第三方应用。请返回首页等待应用载入后重试。" : @"这里只显示已注册的插件设置。");
     }
     UIView *empty = [[UIView alloc] init];
     UIImageView *image = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:
@@ -427,7 +430,7 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
     JBOFavoriteButton *star = [JBOFavoriteButton buttonWithType:UIButtonTypeSystem];
     star.frame = CGRectMake(0, 0, 44, 44);
     star.itemKey = item.key;
-    BOOL favorite = [[JBOStore sharedStore] isFavorite:item.key];
+    BOOL favorite = [self.jboStore isFavorite:item.key];
     [star setImage:[UIImage systemImageNamed:favorite ? @"star.fill" : @"star"] forState:UIControlStateNormal];
     star.tintColor = favorite ? UIColor.systemOrangeColor : UIColor.secondaryLabelColor;
     star.accessibilityLabel = [NSString stringWithFormat:@"%@，%@", [self jboNameForItem:item], favorite ? @"取消常用" : @"加入常用"];
@@ -460,7 +463,7 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
     content.textProperties.numberOfLines=0;
     content.directionalLayoutMargins=NSDirectionalEdgeInsetsMake(12,16,12,8);
     content.imageToTextPadding=14;
-    content.image=[[JBOStore sharedStore] iconForItem:item] ?: [UIImage systemImageNamed:@"puzzlepiece.extension.fill"];
+    content.image=[self.jboStore iconForItem:item] ?: [UIImage systemImageNamed:@"puzzlepiece.extension.fill"];
     content.imageProperties.maximumSize=CGSizeMake(32,32);
     content.imageProperties.reservedLayoutSize=CGSizeMake(32,32);
     content.imageProperties.cornerRadius=8;
@@ -485,14 +488,14 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
         UITableView *nativeTable=[owner respondsToSelector:@selector(table)] ? owner.table : nil;
         if (![nativeTable isKindOfClass:UITableView.class] && [owner respondsToSelector:@selector(tableView)]) nativeTable=owner.tableView;
         if (!nativePath || ![nativeTable isKindOfClass:UITableView.class]) {
-            JBOUIReportError(host,@"原插件入口已更新，请返回设置首页后重新进入归类。"); return;
+            JBOUIReportError(host,@"原设置入口已更新，请返回设置首页后重新进入归类。"); return;
         }
         [owner tableView:nativeTable didSelectRowAtIndexPath:nativePath];
     }];
 }
 
 - (void)jboSetFavorite:(BOOL)favorite key:(NSString *)key {
-    if (![[JBOStore sharedStore] setFavorite:favorite forKey:key]) {
+    if (![self.jboStore setFavorite:favorite forKey:key]) {
         JBOUIReportError(self, @"收藏状态未能写入。请检查偏好目录权限后重试；原收藏状态保留。");
     }
     [self jboRequestReload];
@@ -500,7 +503,7 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
 
 - (void)jboFavoriteTapped:(JBOFavoriteButton *)sender {
     if (self.isEditing || !sender.itemKey.length) return;
-    [self jboSetFavorite:![[JBOStore sharedStore] isFavorite:sender.itemKey] key:sender.itemKey];
+    [self jboSetFavorite:![self.jboStore isFavorite:sender.itemKey] key:sender.itemKey];
 }
 
 - (void)jboToggleEditing {
@@ -551,7 +554,7 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
     // UIKit already moved the presentation row. Never mutate native Preferences rows.
     NSMutableArray<NSString *> *keys = [NSMutableArray arrayWithCapacity:self.jboVisibleItems.count];
     for (JBOItem *visible in self.jboVisibleItems) [keys addObject:visible.key];
-    if (![[JBOStore sharedStore] saveOrder:keys favoritesOnly:!self.jboShowingAll]) {
+    if (![self.jboStore saveOrder:keys favoritesOnly:!self.jboShowingAll]) {
         JBOUIReportError(self, @"排序未能写入，列表将恢复已保存的顺序。请检查偏好目录权限后重试。");
     }
     // Synchronous model notifications only enqueue the same safe, coalesced refresh.
@@ -566,7 +569,7 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
         JBOListController *host = weakSelf;
         if (!host || host.presentedViewController) return;
         if (host.isEditing) [host setEditing:NO animated:NO];
-        JBOEntryEditor *editor = [JBOEntryEditor new];
+        JBOEntryEditor *editor = [[JBOEntryEditor alloc] initWithStore:host.jboStore];
         UINavigationController *navigation = [[UINavigationController alloc] initWithRootViewController:editor];
         navigation.modalPresentationStyle = UIModalPresentationFormSheet;
         [host presentViewController:navigation animated:YES completion:nil];
@@ -579,7 +582,7 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
         JBOListController *host = weakSelf;
         if (!host || host.presentedViewController) return;
         if (host.isEditing) [host setEditing:NO animated:NO];
-        JBOItemEditor *editor = [[JBOItemEditor alloc] initWithItem:item];
+        JBOItemEditor *editor = [[JBOItemEditor alloc] initWithItem:item store:host.jboStore];
         UINavigationController *navigation = [[UINavigationController alloc] initWithRootViewController:editor];
         navigation.modalPresentationStyle = UIModalPresentationFormSheet;
         [host presentViewController:navigation animated:YES completion:nil];
@@ -596,8 +599,8 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
             preferredStyle:UIAlertControllerStyleAlert];
         [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
         [alert addAction:[UIAlertAction actionWithTitle:@"恢复" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
-            if (![[JBOStore sharedStore] resetItem:item.key])
-                JBOUIReportError(weakSelf, @"此插件的默认名称与图标未能恢复，已保存的设置保持不变。");
+            if (![weakSelf.jboStore resetItem:item.key])
+                JBOUIReportError(weakSelf, @"此项的默认名称与图标未能恢复，已保存的设置保持不变。");
             [weakSelf jboRequestReload];
         }]];
         [host presentViewController:alert animated:YES completion:nil];
@@ -610,11 +613,11 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
         JBOListController *host = weakSelf;
         if (!host || host.presentedViewController) return;
         UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"恢复全部默认？"
-            message:@"将清除首页入口外观、所有自定义名称、图标、收藏与两套排序；不会删除或更改插件自己的设置。"
+            message:@"只清除当前归类的入口外观、名称、图标、收藏和排序。另一归类及原生设置不变。"
             preferredStyle:UIAlertControllerStyleAlert];
         [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
         [alert addAction:[UIAlertAction actionWithTitle:@"全部恢复" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
-            if (![[JBOStore sharedStore] resetAll])
+            if (![weakSelf.jboStore resetAll])
                 JBOUIReportError(weakSelf, @"全部恢复未能写入，已保存的归类设置保持不变。");
             [weakSelf jboRequestReload];
         }]];
@@ -634,11 +637,11 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
         }];
     edit.backgroundColor = UIColor.systemBlueColor;
     edit.image = [UIImage systemImageNamed:@"pencil"];
-    BOOL favorite = [[JBOStore sharedStore] isFavorite:item.key];
+    BOOL favorite = [self.jboStore isFavorite:item.key];
     UIContextualAction *star = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleNormal
         title:favorite ? @"取消常用" : @"加入常用"
         handler:^(UIContextualAction *action, UIView *source, void (^done)(BOOL)) {
-            [weakSelf jboSetFavorite:![[JBOStore sharedStore] isFavorite:item.key] key:item.key];
+            [weakSelf jboSetFavorite:![weakSelf.jboStore isFavorite:item.key] key:item.key];
             done(YES);
         }];
     star.backgroundColor = UIColor.systemOrangeColor;
@@ -663,11 +666,11 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
         actionProvider:^UIMenu *(NSArray<UIMenuElement *> *suggestedActions) {
             UIAction *edit = [UIAction actionWithTitle:@"编辑名称与图标" image:[UIImage systemImageNamed:@"pencil"]
                 identifier:nil handler:^(__kindof UIAction *action) { [weakSelf jboPresentEditorForItem:item]; }];
-            BOOL favorite = [[JBOStore sharedStore] isFavorite:item.key];
+            BOOL favorite = [weakSelf.jboStore isFavorite:item.key];
             UIAction *star = [UIAction actionWithTitle:favorite ? @"取消常用" : @"加入常用"
                 image:[UIImage systemImageNamed:favorite ? @"star.slash" : @"star"] identifier:nil
                 handler:^(__kindof UIAction *action) {
-                    [weakSelf jboSetFavorite:![[JBOStore sharedStore] isFavorite:item.key] key:item.key];
+                    [weakSelf jboSetFavorite:![weakSelf.jboStore isFavorite:item.key] key:item.key];
                 }];
             UIAction *reset = [UIAction actionWithTitle:@"恢复默认名称与图标" image:[UIImage systemImageNamed:@"arrow.counterclockwise"]
                 identifier:nil handler:^(__kindof UIAction *action) { [weakSelf jboConfirmResetItem:item]; }];

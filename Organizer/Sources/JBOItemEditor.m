@@ -128,6 +128,7 @@ static NSData *JBOCreateIconPNG(NSURL *url, UIImage **preview, NSString **messag
 }
 
 @interface JBOItemEditor () <UITextFieldDelegate, PHPickerViewControllerDelegate, UIAdaptivePresentationControllerDelegate>
+@property(nonatomic,strong) JBOStore *jboStore;
 @property (nonatomic, strong) JBOItem *jboItem;
 @property (nonatomic, strong) UITextField *jboNameField;
 @property (nonatomic, strong) UISwitch *jboFavoriteSwitch;
@@ -147,13 +148,14 @@ static NSData *JBOCreateIconPNG(NSURL *url, UIImage **preview, NSString **messag
 
 @implementation JBOItemEditor
 
-- (instancetype)initWithItem:(JBOItem *)item {
+- (instancetype)initWithItem:(JBOItem *)item store:(JBOStore *)store {
     self = [super initWithStyle:UITableViewStyleInsetGrouped];
     if (self) {
         _jboItem = item;
-        _jboLoadedName = JBOEditorTrim([[JBOStore sharedStore] displayNameForItem:item]);
-        _jboLoadedFavorite = [[JBOStore sharedStore] isFavorite:item.key];
-        _jboPreviewIcon = [[JBOStore sharedStore] iconForItem:item];
+        _jboStore = store;
+        _jboLoadedName = JBOEditorTrim([self.jboStore displayNameForItem:item]);
+        _jboLoadedFavorite = [self.jboStore isFavorite:item.key];
+        _jboPreviewIcon = [self.jboStore iconForItem:item];
     }
     return self;
 }
@@ -192,7 +194,7 @@ static NSData *JBOCreateIconPNG(NSURL *url, UIImage **preview, NSString **messag
     self.jboNameField.adjustsFontForContentSizeCategory = YES;
     self.jboNameField.text = self.jboLoadedName;
     self.jboNameField.placeholder = [self jboOriginalName];
-    self.jboNameField.accessibilityLabel = @"自定义插件名称";
+    self.jboNameField.accessibilityLabel = @"自定义名称";
     self.jboNameField.clearButtonMode = UITextFieldViewModeWhileEditing;
     self.jboNameField.returnKeyType = UIReturnKeyDone;
     self.jboNameField.autocorrectionType = UITextAutocorrectionTypeNo;
@@ -254,7 +256,7 @@ static NSData *JBOCreateIconPNG(NSURL *url, UIImage **preview, NSString **messag
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     if (section == 0) return [NSString stringWithFormat:@"原名：%@\n最多 80 个字符；留空等同恢复原名。点右上角「保存」才会提交名称、收藏和图标。", [self jboOriginalName]];
     if (section == 1) return @"从系统照片选择器选取单张图片，无需读取整个相册。原文件最多 20 MB、1 亿像素；仅生成 256 × 256 PNG，取消选择不会改图标。";
-    return @"恢复名称或图标会先暂存，点「保存」生效。恢复整项会再次确认并立即恢复原名和图标；收藏、排序及插件自己的设置不变。";
+    return @"恢复名称或图标会先暂存，点「保存」生效。恢复整项会再次确认并立即恢复原名和图标；收藏、排序及原生设置不变。";
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)path {
@@ -334,7 +336,7 @@ static NSData *JBOCreateIconPNG(NSURL *url, UIImage **preview, NSString **messag
     if (name.length>80) { JBOEditorReportError(self,@"自定义名称最多 80 个字符，请缩短后保存。"); return; }
     if ([name isEqual:[self jboOriginalName]]) name=@"";
     self.jboSaving=YES; [self jboDraftChanged];
-    BOOL ok=[[JBOStore sharedStore] saveName:name favorite:self.jboFavoriteSwitch.isOn iconData:self.jboImportedPNG updateIcon:self.jboIconChange!=JBOIconChangeUnchanged forKey:self.jboItem.key];
+    BOOL ok=[self.jboStore saveName:name favorite:self.jboFavoriteSwitch.isOn iconData:self.jboImportedPNG updateIcon:self.jboIconChange!=JBOIconChangeUnchanged forKey:self.jboItem.key];
     self.jboSaving=NO; [self jboDraftChanged];
     if (!ok) { JBOEditorReportError(self,@"修改未能保存，已保存的名称、收藏和图标保持不变。请检查存储空间或目录权限后重试。"); return; }
     [self dismissViewControllerAnimated:YES completion:nil];
@@ -343,11 +345,11 @@ static NSData *JBOCreateIconPNG(NSURL *url, UIImage **preview, NSString **messag
     UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"恢复整项名称与图标？" message:@"此操作立即保存；收藏和排序不变。" preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
     [alert addAction:[UIAlertAction actionWithTitle:@"恢复" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a){
-        if (![[JBOStore sharedStore] resetItem:self.jboItem.key]) { JBOEditorReportError(self,@"恢复没有写入，原设置保持不变。"); return; }
+        if (![self.jboStore resetItem:self.jboItem.key]) { JBOEditorReportError(self,@"恢复没有写入，原设置保持不变。"); return; }
         self.jboLoadedName=[self jboOriginalName]; self.jboNameField.text=self.jboLoadedName;
-        self.jboLoadedFavorite=[[JBOStore sharedStore] isFavorite:self.jboItem.key]; self.jboFavoriteSwitch.on=self.jboLoadedFavorite;
+        self.jboLoadedFavorite=[self.jboStore isFavorite:self.jboItem.key]; self.jboFavoriteSwitch.on=self.jboLoadedFavorite;
         self.jboImportedPNG=nil; self.jboIconChange=JBOIconChangeUnchanged;
-        self.jboPreviewIcon=[[JBOStore sharedStore] iconForItem:self.jboItem]; self.jboIconView.image=self.jboPreviewIcon;
+        self.jboPreviewIcon=[self.jboStore iconForItem:self.jboItem]; self.jboIconView.image=self.jboPreviewIcon;
         [self jboReloadIconRows]; [self jboDraftChanged];
     }]];
     [self presentViewController:alert animated:YES completion:nil];

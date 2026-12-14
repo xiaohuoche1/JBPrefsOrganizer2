@@ -6,7 +6,7 @@
 #import <dispatch/dispatch.h>
 #import <math.h>
 
-static NSString *const JBOEntryDefaultName = @"插件归类";
+
 static const unsigned long long JBOEntryImportByteLimit = 20ULL * 1024ULL * 1024ULL;
 static const NSUInteger JBOEntryPNGByteLimit = 512U * 1024U;
 static const size_t JBOEntryIconSide = 256;
@@ -21,10 +21,7 @@ static NSString *JBOEntryEditorTrim(NSString *value) {
 }
 
 // This is the shipped Settings-header icon, not an individual plugin's icon.
-static UIImage *JBOEntryDefaultIcon(void) {
-    return [UIImage imageWithContentsOfFile:JBOJBPath(@"/Library/Application Support/JBOOrganizer/icon@3x.png")]
-        ?: [UIImage systemImageNamed:@"square.grid.2x2.fill"];
-}
+
 
 // Must run inside the item-provider callback: its URL expires when that returns.
 // Only our own UUID temporary copy survives the callback; never remove the original.
@@ -158,15 +155,15 @@ static NSData *JBOEntryCreateIconPNG(NSURL *url, UIImage **preview, NSString **m
 
 @implementation JBOEntryEditor
 
-- (instancetype)init {
+- (instancetype)initWithStore:(JBOStore *)store {
     self = [super initWithStyle:UITableViewStyleInsetGrouped];
     if (self) {
-        _jboStore = [JBOStore sharedStore];
+        _jboStore = store;
         NSString *name = JBOEntryEditorTrim([_jboStore entryDisplayName]);
-        _jboLoadedName = name.length ? name : JBOEntryDefaultName;
+        _jboLoadedName = name.length ? name : self.jboStore.defaultEntryName;
         _jboLoadedHidden = [_jboStore entryIconHidden];
         // entryIcon intentionally returns the image even when its visibility is off.
-        _jboPreviewIcon = [_jboStore entryIcon] ?: JBOEntryDefaultIcon();
+        _jboPreviewIcon = [_jboStore entryIcon] ?: store.defaultEntryIcon;
     }
     return self;
 }
@@ -175,7 +172,7 @@ static NSData *JBOEntryCreateIconPNG(NSURL *url, UIImage **preview, NSString **m
 
 - (NSString *)jboEffectiveDraftName {
     NSString *name = JBOEntryEditorTrim(self.jboNameField.text);
-    return name.length ? name : JBOEntryDefaultName;
+    return name.length ? name : self.jboStore.defaultEntryName;
 }
 
 - (BOOL)jboHasChanges {
@@ -197,11 +194,11 @@ static NSData *JBOEntryCreateIconPNG(NSURL *url, UIImage **preview, NSString **m
     self.jboNameField = [[UITextField alloc] init];
     self.jboNameField.delegate = self;
     self.jboNameField.text = self.jboLoadedName;
-    self.jboNameField.placeholder = JBOEntryDefaultName;
+    self.jboNameField.placeholder = self.jboStore.defaultEntryName;
     self.jboNameField.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
     self.jboNameField.adjustsFontForContentSizeCategory = YES;
     self.jboNameField.accessibilityLabel = @"设置顶部入口名称";
-    self.jboNameField.accessibilityHint = @"留空恢复插件归类；保存后生效";
+    self.jboNameField.accessibilityHint = @"留空恢复默认名称；保存后生效";
     self.jboNameField.clearButtonMode = UITextFieldViewModeWhileEditing;
     self.jboNameField.returnKeyType = UIReturnKeyDone;
     self.jboNameField.autocorrectionType = UITextAutocorrectionTypeNo;
@@ -308,9 +305,9 @@ static NSData *JBOEntryCreateIconPNG(NSURL *url, UIImage **preview, NSString **m
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-    if (section == 0) return @"只修改系统「设置」首页顶部的「插件归类」入口，不修改包管理器中的 Name，也不修改其他插件名称。名称会去除首尾空白，最多 80 个 UTF-16 单元；留空恢复「插件归类」。";
+    if (section == 0) return [NSString stringWithFormat:@"仅修改设置首页的「%@」入口，最多 80 个 UTF-16 单元，留空恢复默认名称。", self.jboStore.defaultEntryName];
     if (section == 1) return @"「隐藏入口图标」只隐藏图标，保留入口文字与可点击按钮，并回收图标占用的间距；不会隐藏整个入口，也不会删除已选图标。隐藏时仍可从照片选图，成功导入会自动显示图标。\n系统照片选择器仅选取单张图片，无需读取整个相册。原图最多 20 MB、1 亿像素；按方向缩略为 256 × 256 PNG（最多 512 KB）。取消选图不改变草稿。";
-    return @"恢复操作均先确认、后暂存；只有点右上角「保存」才会一次性提交名称、图标及隐藏状态。「恢复默认图标」保留当前隐藏开关；「恢复此入口全部外观」恢复默认名称、默认图标并显示图标。取消或放弃编辑不改已保存设置，不影响收藏、排序、其他插件或包管理器信息。";
+    return @"恢复操作均先确认、后暂存；只有点右上角「保存」才会一次性提交名称、图标及隐藏状态。「恢复默认图标」保留当前隐藏开关；「恢复此入口全部外观」恢复默认名称、默认图标并显示图标。取消或放弃编辑不改已保存设置，不影响收藏、排序、其他项目或包管理器信息。";
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)path {
@@ -439,7 +436,7 @@ static NSData *JBOEntryCreateIconPNG(NSURL *url, UIImage **preview, NSString **m
         [self jboReportError:@"暂存图标无效或超过 512 KB，请重新选择照片后保存。"];
         return;
     }
-    if ([name isEqualToString:JBOEntryDefaultName]) name = @"";
+    if ([name isEqualToString:self.jboStore.defaultEntryName]) name = @"";
     self.jboSaving = YES;
     [self jboDraftChanged];
     // This is the only store mutation in this controller. No reset commits early.
@@ -456,9 +453,9 @@ static NSData *JBOEntryCreateIconPNG(NSURL *url, UIImage **preview, NSString **m
     [self.view endEditing:YES];
     NSArray<NSString *> *titles = @[@"恢复默认名称？", @"恢复默认图标？", @"恢复此入口全部外观？"];
     NSArray<NSString *> *messages = @[
-        @"将入口名称暂存为「插件归类」，图标与隐藏状态不变。只有点「保存」才会写入。",
+        @"将入口名称暂存为默认名称，图标与隐藏状态不变。只有点「保存」才会写入。",
         @"将此入口的图标暂存为默认图标，名称与隐藏开关不变。只有点「保存」才会写入。",
-        @"将此入口暂存为默认名称「插件归类」、默认图标并显示图标，不影响其他插件、收藏或排序。只有点「保存」才会写入。"
+        @"将此入口暂存为默认名称、默认图标并显示图标，不影响其他项目、收藏或排序。只有点「保存」才会写入。"
     ];
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:titles[kind] message:messages[kind]
         preferredStyle:UIAlertControllerStyleAlert];
@@ -472,7 +469,7 @@ static NSData *JBOEntryCreateIconPNG(NSURL *url, UIImage **preview, NSString **m
         if (kind == 1 || kind == 2) {
             host.jboImportedPNG = nil;
             host.jboIconChange = JBOEntryIconChangeDefault;
-            host.jboPreviewIcon = JBOEntryDefaultIcon();
+            host.jboPreviewIcon = host.jboStore.defaultEntryIcon;
             host.jboIconView.image = host.jboPreviewIcon;
         }
         if (kind == 2) host.jboHiddenSwitch.on = NO;
