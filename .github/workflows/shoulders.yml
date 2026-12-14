@@ -1,0 +1,35 @@
+name: Limit shoulder fill to outside system content
+on:
+  push:
+    branches: [tmp/organizer-203-joined]
+    paths: [.github/workflows/shoulders.yml]
+permissions:
+  contents: write
+jobs:
+  adjust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - working-directory: Organizer
+        run: |
+          set -e
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('Sources/Tweak.xm')
+          s=p.read_text().replace('UIView *joinFill;', 'UIView *joinFill;\n@property(nonatomic, strong) UIView *rightFill;')
+          s=s.replace('[self addSubview:self.joinFill];','''[self addSubview:self.joinFill];
+                  self.rightFill=[UIView new]; self.rightFill.userInteractionEnabled=NO;
+                  self.rightFill.backgroundColor=UIColor.secondarySystemGroupedBackgroundColor;
+                  [self addSubview:self.rightFill];''')
+          s=s.replace('self.joinFill.frame=CGRectMake(layout.x,layout.height,layout.width,15);','''self.rightFill.hidden=!self.joined;
+              self.joinFill.frame=CGRectMake(layout.x,layout.height,15,15);
+              self.rightFill.frame=CGRectMake(layout.x+layout.width-15,layout.height,15,15);''')
+          assert 'self.rightFill.frame=' in s
+          p.write_text(s)
+          PY
+          python3 tests/test_core.py
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add Sources/Tweak.xm
+          git commit -m 'Keep both corner fills outside airplane icon and toggle bounds'
+          git push origin HEAD:tmp/organizer-203-joined
