@@ -324,6 +324,34 @@ static UIImage *JBOReadOriginalIcon(PSSpecifier *s) {
     }
     return nil;
 }
+// Only for rows already matched to a user application. Settings can defer
+// its icon until the native cell is visible; concealed cells may never load it.
+@interface UIImage (JBOApplicationArtwork)
++ (UIImage *)_applicationIconImageForBundleIdentifier:(NSString *)identifier format:(NSInteger)format scale:(CGFloat)scale;
+@end
+@interface JBOApplicationItem : JBOItem
+@property(nonatomic,copy) NSString *appID;
+@end
+@implementation JBOApplicationItem
+- (UIImage *)originalIcon {
+    UIImage *cached=[super originalIcon];
+    if (cached || !NSThread.isMainThread) return cached;
+    UIImage *result=nil;
+    if (self.appID.length && [UIImage respondsToSelector:@selector(_applicationIconImageForBundleIdentifier:format:scale:)]) {
+        for (NSNumber *format in @[@0,@2,@10]) {
+            @try {
+                UIImage *image=[UIImage _applicationIconImageForBundleIdentifier:self.appID format:format.integerValue scale:UIScreen.mainScreen.scale];
+                if ([image isKindOfClass:UIImage.class] && image.size.width>0 && image.size.height>0) {
+                    result=[image imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal]; break;
+                }
+            } @catch (NSException *exception) { continue; }
+        }
+    }
+    if (!result) result=JBOReadOriginalIcon(self.specifier);
+    if (result) [super setOriginalIcon:result];
+    return result;
+}
+@end
 static JBOItem *JBOMakeItem(PSSpecifier *s, NSString *identity) {
     if (s.cellType!=PSLinkCell) return nil;
     JBOItem *i=[JBOItem new]; i.key=JBOHash(identity); i.originalName=s.name.length ? s.name : @"未命名插件"; i.specifier=s;
@@ -405,8 +433,10 @@ static NSArray<NSDictionary *> *JBORegistrations(void) {
         if (!identity && !JBOIsTweak(s,registered)) {
             NSString *appID=JBOApplicationID(s);
             if (appID.length && ![appKeys containsObject:appID]) {
-                JBOItem *app=JBOMakeItem(s,[@"app:" stringByAppendingString:appID]);
-                if (!s.name.length) app.originalName=appID;
+                JBOApplicationItem *app=[JBOApplicationItem new];
+                app.appID=appID; app.specifier=s;
+                app.key=JBOHash([@"app:" stringByAppendingString:appID]);
+                app.originalName=s.name.length ? s.name : appID;
                 app.nativeOwner=owner; [apps addObject:app]; [appKeys addObject:appID];
             }
             continue;

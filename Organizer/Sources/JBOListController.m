@@ -128,11 +128,18 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
     __weak typeof(self) weakSelf = self;
     UIAction *appearance = [UIAction actionWithTitle:@"入口名称与图标…" image:[UIImage systemImageNamed:@"paintbrush.pointed"]
         identifier:nil handler:^(__kindof UIAction *action) { [weakSelf jboPresentEntryEditor]; }];
+    UIAction *sponsor=[UIAction actionWithTitle:@"赞助一下（喝杯饮料）" image:[UIImage systemImageNamed:@"cup.and.saucer"] identifier:nil handler:^(__kindof UIAction *action) {
+        [weakSelf jboPerformWithoutSearch:^{ [weakSelf showSponsor]; }];
+    }];
+    UIAction *qq=[UIAction actionWithTitle:@"加入 QQ 群" image:[UIImage systemImageNamed:@"person.2"] identifier:nil handler:^(__kindof UIAction *action) {
+        [weakSelf joinQQGroup];
+    }];
+    UIMenu *support=[UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:@[sponsor,qq]];
     UIAction *reset = [UIAction actionWithTitle:@"恢复全部默认…" image:[UIImage systemImageNamed:@"arrow.counterclockwise"]
         identifier:nil handler:^(__kindof UIAction *action) { [weakSelf jboConfirmResetAll]; }];
     reset.attributes = UIMenuElementAttributesDestructive;
     self.jboMoreButton = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"ellipsis.circle"]
-        menu:[UIMenu menuWithTitle:@"" children:@[appearance, reset]]];
+        menu:[UIMenu menuWithTitle:@"" children:@[appearance, support, reset]]];
     self.jboMoreButton.accessibilityLabel = @"更多操作";
     self.navigationItem.rightBarButtonItems = @[self.jboEditButton, self.jboMoreButton];
     [self jboConfigureHeader];
@@ -562,6 +569,69 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
 }
 
 #pragma mark - Per-item menus and resets
+
+- (void)showSponsor {
+    if (self.presentedViewController || !self.view.window) return;
+    UIImage *image=[UIImage imageWithContentsOfFile:JBOJBPath(@"/Library/Application Support/JBOOrganizer/SponsorQR.png")];
+    if (!image) { JBOUIReportError(self,@"未找到收款码，请重新安装完整安装包。"); return; }
+    UIViewController *vc=[UIViewController new];
+    vc.modalPresentationStyle=UIModalPresentationOverFullScreen;
+    vc.modalTransitionStyle=UIModalTransitionStyleCrossDissolve;
+    UIView *root=vc.view;
+    root.backgroundColor=[UIColor colorWithWhite:0 alpha:0.55];
+    root.accessibilityViewIsModal=YES;
+    __weak UIViewController *panel=vc;
+    UIAction *dismiss=[UIAction actionWithHandler:^(__kindof UIAction *action) {
+        [panel dismissViewControllerAnimated:YES completion:nil];
+    }];
+    UIControl *backdrop=[[UIControl alloc] initWithFrame:root.bounds];
+    backdrop.autoresizingMask=UIViewAutoresizingFlexibleHeight|UIViewAutoresizingFlexibleWidth;
+    backdrop.isAccessibilityElement=NO;
+    [backdrop addAction:dismiss forControlEvents:UIControlEventTouchUpInside];
+    [root addSubview:backdrop];
+    UIView *card=[UIView new]; card.backgroundColor=UIColor.secondarySystemBackgroundColor;
+    card.layer.cornerRadius=16; card.clipsToBounds=YES;
+    card.translatesAutoresizingMaskIntoConstraints=NO; [root addSubview:card];
+    UILabel *title=[UILabel new]; title.text=@"赞助一下（喝杯饮料）";
+    title.font=[UIFont boldSystemFontOfSize:17]; title.textAlignment=NSTextAlignmentCenter;
+    title.accessibilityTraits=UIAccessibilityTraitHeader;
+    UIImageView *qr=[[UIImageView alloc] initWithImage:image];
+    qr.contentMode=UIViewContentModeScaleAspectFit; qr.clipsToBounds=YES; qr.layer.cornerRadius=8;
+    qr.isAccessibilityElement=YES; qr.accessibilityLabel=@"微信收款码";
+    [qr setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisVertical];
+    [qr setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+    UILabel *hint=[UILabel new]; hint.text=@"微信扫一扫上面的二维码即可赞助，也可以截图后从相册选图付款";
+    hint.font=[UIFont systemFontOfSize:13]; hint.textColor=UIColor.secondaryLabelColor;
+    hint.numberOfLines=0; hint.textAlignment=NSTextAlignmentCenter;
+    UIButton *close=[UIButton buttonWithType:UIButtonTypeSystem];
+    [close setTitle:@"关闭" forState:UIControlStateNormal]; close.titleLabel.font=[UIFont systemFontOfSize:15];
+    [close addAction:[UIAction actionWithHandler:^(__kindof UIAction *action) {
+        [panel dismissViewControllerAnimated:YES completion:nil];
+    }] forControlEvents:UIControlEventTouchUpInside];
+    UIStackView *stack=[[UIStackView alloc] initWithArrangedSubviews:@[title,qr,hint,close]];
+    stack.axis=UILayoutConstraintAxisVertical; stack.alignment=UIStackViewAlignmentCenter;
+    stack.translatesAutoresizingMaskIntoConstraints=NO; [card addSubview:stack];
+    [stack setCustomSpacing:12 afterView:title]; [stack setCustomSpacing:10 afterView:qr]; [stack setCustomSpacing:6 afterView:hint];
+    UILayoutGuide *safe=root.safeAreaLayoutGuide;
+    NSLayoutConstraint *width=[card.widthAnchor constraintEqualToConstant:300]; width.priority=999;
+    NSLayoutConstraint *height=[qr.heightAnchor constraintEqualToConstant:272]; height.priority=749;
+    [NSLayoutConstraint activateConstraints:@[
+        [card.centerXAnchor constraintEqualToAnchor:safe.centerXAnchor], [card.centerYAnchor constraintEqualToAnchor:safe.centerYAnchor],
+        [card.widthAnchor constraintLessThanOrEqualToAnchor:safe.widthAnchor constant:-16],width,
+        [card.heightAnchor constraintLessThanOrEqualToAnchor:safe.heightAnchor constant:-12],
+        [stack.topAnchor constraintEqualToAnchor:card.topAnchor constant:16], [stack.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-10],
+        [stack.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:20], [stack.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-20],
+        [qr.widthAnchor constraintEqualToConstant:200],height,[hint.widthAnchor constraintEqualToAnchor:stack.widthAnchor],
+        [close.heightAnchor constraintEqualToConstant:40], [close.widthAnchor constraintEqualToAnchor:stack.widthAnchor]
+    ]];
+    [self presentViewController:vc animated:YES completion:nil];
+}
+- (void)joinQQGroup {
+    NSURL *qq=[NSURL URLWithString:@"mqqapi://card/show_pslcard?src_type=internal&version=1&uin=934601686&card_type=group&source=qrcode"];
+    [UIApplication.sharedApplication openURL:qq options:@{} completionHandler:^(BOOL ok) {
+        if (!ok) [UIApplication.sharedApplication openURL:[NSURL URLWithString:@"https://qun.qq.com/"] options:@{} completionHandler:nil];
+    }];
+}
 
 - (void)jboPresentEntryEditor {
     __weak typeof(self) weakSelf = self;
