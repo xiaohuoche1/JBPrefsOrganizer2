@@ -4,14 +4,17 @@
 #import "JBOLayout.h"
 #import "JBOPlacement.h"
 
-// A custom view returned as the native account/profile section footer; it does not add rows.
+// Network header, with the account footer retained as fallback. No new rows.
 @interface JBOHeader : UIView
 @property(nonatomic, strong) UIControl *button;
 @property(nonatomic, strong) UILabel *titleLabel;
 @property(nonatomic) UIEdgeInsets entryInsets;
 @property(nonatomic) CGFloat tableWidth;
 @property(nonatomic, strong) UIImageView *iconView;
-@property(nonatomic, strong) UIImageView *chevron;
+@property(nonatomic, strong) UITableViewCell *accessoryRow;
+@property(nonatomic, strong) UIView *divider;
+@property(nonatomic, strong) UIView *joinFill;
+@property(nonatomic) BOOL joined;
 - (instancetype)initWithTarget:(id)target;
 - (CGFloat)desiredHeightForWidth:(CGFloat)width;
 - (JBOEntryLayout)entryLayoutForWidth:(CGFloat)width;
@@ -38,8 +41,20 @@
         self.iconView.tintColor=UIColor.systemIndigoColor;
         self.iconView.contentMode=UIViewContentModeScaleAspectFit; self.iconView.layer.cornerRadius=6.5;
         self.iconView.layer.cornerCurve=kCACornerCurveContinuous; self.iconView.clipsToBounds=YES;
-        self.chevron=[[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"chevron.forward"]]; self.chevron.tintColor=UIColor.tertiaryLabelColor; self.chevron.contentMode=UIViewContentModeScaleAspectFit;
-        for (UIView *v in @[self.iconView,self.titleLabel,self.chevron]) { v.userInteractionEnabled=NO; v.isAccessibilityElement=NO; [self.button addSubview:v]; }
+        // Use UIKit's disclosure accessory, not a fitted SF Symbol.
+        self.accessoryRow=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+        self.accessoryRow.accessoryType=UITableViewCellAccessoryDisclosureIndicator;
+        self.accessoryRow.backgroundConfiguration=[UIBackgroundConfiguration clearConfiguration];
+        self.accessoryRow.backgroundColor=UIColor.clearColor;
+        self.accessoryRow.insetsLayoutMarginsFromSafeArea=NO;
+        self.accessoryRow.preservesSuperviewLayoutMargins=NO;
+        self.accessoryRow.directionalLayoutMargins=NSDirectionalEdgeInsetsMake(0,20,0,20);
+        self.accessoryRow.accessibilityElementsHidden=YES;
+        self.divider=[UIView new]; self.divider.backgroundColor=UIColor.separatorColor;
+        self.joinFill=[UIView new]; self.joinFill.userInteractionEnabled=NO;
+        self.joinFill.backgroundColor=UIColor.secondarySystemGroupedBackgroundColor;
+        [self addSubview:self.joinFill];
+        for (UIView *v in @[self.accessoryRow,self.iconView,self.titleLabel,self.divider]) { v.userInteractionEnabled=NO; v.isAccessibilityElement=NO; [self.button addSubview:v]; }
         [self refreshFonts]; [self refreshAppearance];
         [self addSubview:self.button];
     }
@@ -77,15 +92,23 @@
 }
 - (CGFloat)desiredHeightForWidth:(CGFloat)width {
     JBOEntryLayout layout=[self entryLayoutForWidth:width];
-    return layout.height+20;
+    return layout.height+(self.joined ? 0 : 20);
 }
 - (void)layoutSubviews {
     [super layoutSubviews]; CGFloat w=self.bounds.size.width;
     JBOEntryLayout layout=[self entryLayoutForWidth:w];
-    self.button.frame=CGRectMake(layout.x,12,layout.width,layout.height);
+    self.button.layer.maskedCorners=self.joined ? (kCALayerMinXMinYCorner|kCALayerMaxXMinYCorner) : (kCALayerMinXMinYCorner|kCALayerMaxXMinYCorner|kCALayerMinXMaxYCorner|kCALayerMaxXMaxYCorner);
+    self.button.frame=CGRectMake(layout.x,self.joined ? 0 : 12,layout.width,layout.height);
     self.iconView.frame=CGRectMake(layout.iconX,layout.iconY,JBOIconSide,JBOIconSide);
     self.titleLabel.frame=CGRectMake(layout.textX,layout.textY,layout.textWidth,layout.titleHeight);
-    self.chevron.frame=CGRectMake(layout.chevronX,layout.chevronY,9,16);
+    self.accessoryRow.frame=self.button.bounds;
+    BOOL rtl=self.effectiveUserInterfaceLayoutDirection==UIUserInterfaceLayoutDirectionRightToLeft;
+    CGFloat pixel=1.0/MAX(1.0,self.traitCollection.displayScale);
+    CGFloat lead=self.iconView.hidden ? 20 : 64;
+    self.divider.hidden=self.joinFill.hidden=!self.joined;
+    self.divider.frame=CGRectMake(rtl ? 0 : lead,layout.height-pixel,MAX(0,layout.width-lead),pixel);
+    // Back the two rounded shoulders, never cover an icon or intercept a tap.
+    self.joinFill.frame=CGRectMake(layout.x,layout.height,layout.width,15);
 }
 @end
 
@@ -113,6 +136,7 @@ static UITableView *JBORootTable(PSListController *root) {
 @interface JBOPlacementState : NSObject
 @property(nonatomic, copy) NSArray *snapshot;
 @property(nonatomic) NSInteger section;
+@property(nonatomic) BOOL joined;
 @property(nonatomic) CGFloat nativeHeight;
 @property(nonatomic) CGFloat lastHeight;
 @property(nonatomic, strong) JBOHeader *card;
@@ -148,16 +172,19 @@ static void JBORecordPlacement(id owner,NSArray *specs) {
         if (role==JBOUnknown) role=JBOReadRole([spec propertyForKey:@"detail"]);
         if (role==JBOUnknown) role=JBOReadRole([spec propertyForKey:@"bundle"]);
         if (JBOPlacementStep(&p,spec.cellType==PSGroupCell,role)) {
-            network=role==JBONetwork; break;
+            network=role==JBONetwork;
+            if (network) break;
         }
     }
-    NSInteger section=JBOPlacementSection(p,network);
+    NSInteger section=network ? p.group : JBOPlacementSection(p,network);
+    state.joined=network;
     if (state.section!=section) { state.nativeHeight=0; state.lastHeight=0; }
     state.section=section;
 }
 static JBOHeader *JBOEntryCardForTable(UITableView *table,id target,JBOPlacementState *state) {
     if (!state.card) state.card=[[JBOHeader alloc] initWithTarget:target];
     JBOHeader *card=state.card;
+    if (card.joined!=state.joined) { card.joined=state.joined; [card setNeedsLayout]; }
     CGFloat width=table.bounds.size.width;
     UIEdgeInsets safe=table.safeAreaInsets;
     if (card.tableWidth!=width || !UIEdgeInsetsEqualToEdgeInsets(card.entryInsets,safe)) {
@@ -165,8 +192,7 @@ static JBOHeader *JBOEntryCardForTable(UITableView *table,id target,JBOPlacement
     }
     return card;
 }
-// Only update an actual table header if the network group is first: the native
-// account is then outside the row groups. Never touch the header in delegates.
+// Refresh only outside table delegates.
 static void JBOInstallEntryFooter(PSListController *root, BOOL returning) {
     if (!NSThread.isMainThread || !root.isViewLoaded) return;
     JBOPlacementState *state=JBOState(root);
@@ -248,10 +274,33 @@ static BOOL JBOConcealsRootRow(PSListController *root, NSIndexPath *path) {
     cell.hidden=concealed; cell.accessibilityElementsHidden=concealed;
     return cell;
 }
+- (CGFloat)tableView:(UITableView *)table heightForHeaderInSection:(NSInteger)section {
+    CGFloat original=(&%orig) ? %orig : UITableViewAutomaticDimension;
+    JBOPlacementState *state=JBOState(self);
+    if (!state.joined || !state.snapshot || section!=state.section) return original;
+    state.nativeHeight=isfinite(original) && original>0 ? original : 17.5;
+    JBOHeader *card=JBOEntryCardForTable(table,self,state);
+    state.lastHeight=[card desiredHeightForWidth:table.bounds.size.width];
+    return state.nativeHeight+state.lastHeight;
+}
+- (UIView *)tableView:(UITableView *)table viewForHeaderInSection:(NSInteger)section {
+    UIView *native=(&%orig) ? %orig : nil;
+    JBOPlacementState *state=JBOState(self);
+    if (!state.joined || !state.snapshot || section!=state.section) return native;
+    JBOHeader *card=JBOEntryCardForTable(table,self,state);
+    JBOSectionFooter *footer=[JBOSectionFooter new];
+    footer.clipsToBounds=NO; footer.backgroundColor=UIColor.clearColor; footer.nativeFooter=native; footer.entryCard=card;
+    footer.nativeHeight=state.nativeHeight;
+    if (native) [footer addSubview:native];
+    [footer addSubview:card];
+    CGFloat width=table.bounds.size.width;
+    footer.frame=CGRectMake(0,0,width,footer.nativeHeight+[card desiredHeightForWidth:width]);
+    return footer;
+}
 - (CGFloat)tableView:(UITableView *)table heightForFooterInSection:(NSInteger)section {
     CGFloat original=(&%orig) ? %orig : UITableViewAutomaticDimension;
     JBOPlacementState *state=JBOState(self);
-    if (!state.snapshot || section!=state.section) return original;
+    if (state.joined || !state.snapshot || section!=state.section) return original;
     state.nativeHeight=isfinite(original) && original>0 ? original : 0;
     JBOHeader *card=JBOEntryCardForTable(table,self,state);
     state.lastHeight=[card desiredHeightForWidth:table.bounds.size.width];
@@ -260,7 +309,7 @@ static BOOL JBOConcealsRootRow(PSListController *root, NSIndexPath *path) {
 - (UIView *)tableView:(UITableView *)table viewForFooterInSection:(NSInteger)section {
     UIView *native=(&%orig) ? %orig : nil;
     JBOPlacementState *state=JBOState(self);
-    if (!state.snapshot || section!=state.section) return native;
+    if (state.joined || !state.snapshot || section!=state.section) return native;
     JBOHeader *card=JBOEntryCardForTable(table,self,state);
     JBOSectionFooter *footer=[JBOSectionFooter new];
     footer.backgroundColor=UIColor.clearColor; footer.nativeFooter=native; footer.entryCard=card;

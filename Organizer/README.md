@@ -1,3 +1,7 @@
+# 季伯归类 2.0.3 · 拼接测试版
+
+同版本重新安装。识别到网络组时，入口紧接飞行模式上方，使用 UIKit 原生箭头和单像素分隔线；未识别时回退到独立入口。以下为上一版说明。
+
 # 季伯归类 2.0.3
 
 针对 iOS 16.5 RootHide 中“设置”在 `libobjc readClass` 注册类时退出的问题。用 Apple Xcode 重新构建，检查 arm64e 的 Objective-C 镜像标志，以及每个类和元类的 isa、superclass、class_ro 认证记录。不要使用之前在非 Apple 工具链构建的 2.0.2 账户卡片包。

@@ -15,6 +15,16 @@ static int position(const char **tokens) {
 }
 #define CHECK(idx, ...) do { const char *test[]={__VA_ARGS__,0}; assert(position(test)==(idx)); ++cases; } while(0)
 int main(void) {
+    // The joined variant continues beyond account and alerts, even for network-first.
+    for (int prefix=0;prefix<6;++prefix) {
+        JBOPlacement scan=JBOPlacementStart();
+        for (int j=0;j<prefix;++j) {
+            JBOPlacementStep(&scan,1,JBOUnknown);
+            JBOPlacementStep(&scan,0,j==0 ? JBOAccount : JBOUnknown);
+        }
+        JBOPlacementStep(&scan,1,JBOUnknown);
+        assert(JBOPlacementStep(&scan,0,JBORoleForToken("AIRPLANE_MODE")) && scan.group==prefix);
+    }
     int cases=0;
     CHECK(0,"#","APPLE_ACCOUNT","#","AIRPLANE_MODE");
     CHECK(1,"#","pre","#","PSUIAppleAccountCell","#","alert","#","WIFI");

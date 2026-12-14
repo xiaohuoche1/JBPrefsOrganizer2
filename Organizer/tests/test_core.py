@@ -48,17 +48,22 @@ check(not root_mutations(getter),'no mutations anywhere in the root getter')
 for word in ('insert','remove','reload','setSpecifiers:','organizeSpecifiers:'):
     check(word in root_mutations(getter.replace('return specs;',f'[specs {word}]; return specs;')),
           'negative control: detects root mutation after comments '+word)
-check(tweak.count('section!=state.section')==2 and 'JBORecordPlacement(self,specs)' in getter and 'JBOPlacementStep(' in tweak,
-      'both footer delegates use the same precomputed account section')
+check(tweak.count('section!=state.section')==4 and 'JBORecordPlacement(self,specs)' in getter and 'JBOPlacementStep(' in tweak,
+      'all four delegates use a precomputed section')
 check('if (state.section>=0)' in tweak and 'wrap.nativeFooter=top;' in tweak and 'table.tableHeaderView=wrap;' in tweak,
       'when network comes first, retain any native profile header before the entry')
 check('subtitle' not in tweak.lower() and 'subtitle' not in (ROOT/'Sources/JBOLayout.h').read_text().lower() and '收藏、排序，让设置井然有序' not in tweak,
       'no subtitle, invisible label or subtitle spacing')
+network_header=tweak.split('- (CGFloat)tableView:(UITableView *)table heightForHeaderInSection:',1)[1].split('- (CGFloat)tableView:(UITableView *)table heightForFooterInSection:',1)[0]
+check(network_header.count('!state.joined || !state.snapshot')==2 and network_header.count('(&%orig) ? %orig')==2,'cached network group only, guard optional originals')
+for needle in ('UITableViewCellAccessoryDisclosureIndicator', 'self.accessoryRow.frame=self.button.bounds', 'self.joinFill.userInteractionEnabled=NO','self.joined ? 0 : 20','UIColor.separatorColor','network ? p.group','if (network) break;'):
+    check(needle in tweak,'joined row '+needle)
+check('chevron.forward' not in tweak, 'no shrunken symbol')
 footer=tweak.split('- (CGFloat)tableView:(UITableView *)table heightForFooterInSection:',1)[1].split('- (void)viewWillAppear:',1)[0]
 for word in ('numberOfRowsInSection:', 'numberOfSections', 'rectForSection:', 'reloadData','tableHeaderView', 'specifiers','indexPathFor', 'JBORecordPlacement', 'layoutIfNeeded'):
-    check(word not in footer, 'footer does not reenter layout or query live rows: '+word)
+    check(word not in footer and word not in network_header, 'footer does not reenter layout or query live rows: '+word)
 check(footer.count('(&%orig) ? %orig')==2,'both optional delegate methods guard absent originals')
-for forbidden in ('numberOfRowsInSection:', 'numberOfSections', 'heightForHeaderInSection:', 'estimatedHeightForHeaderInSection:', 'estimatedHeightForFooterInSection:', 'JBOConcealsRootSection', 'rectForSection:', 'rectForRowAtIndexPath:', 'layoutIfNeeded'):
+for forbidden in ('numberOfRowsInSection:', 'numberOfSections', 'estimatedHeightForHeaderInSection:', 'estimatedHeightForFooterInSection:', 'JBOConcealsRootSection', 'rectForSection:', 'rectForRowAtIndexPath:', 'layoutIfNeeded'):
     check(forbidden not in tweak,f'no root layout re-entry trigger {forbidden}')
 core=(ROOT/'Sources/JBOCore.m').read_text()
 check('NSDataWritingAtomic' in core,'atomic state save')
