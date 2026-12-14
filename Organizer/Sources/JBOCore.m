@@ -196,8 +196,18 @@ static BOOL JBOValidEntryIconData(NSData *data) {
 }
 - (NSString *)defaultEntryName { return self.applications ? @"应用归类" : @"插件归类"; }
 - (UIImage *)defaultEntryIcon {
-    if (self.applications) return [UIImage systemImageNamed:@"square.grid.2x2.fill"];
-    return [UIImage imageWithContentsOfFile:JBOJBPath(@"/Library/Application Support/JBOOrganizer/icon@3x.png")] ?: [UIImage systemImageNamed:@"square.grid.2x2.fill"];
+    NSString *base=self.applications ? @"Apps" : @"icon";
+    CGFloat scale=3;
+#if defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__) || defined(__IPHONE_OS_VERSION_MIN_REQUIRED)
+    scale=UIScreen.mainScreen.scale;
+#endif
+    NSString *suffix=scale>2.5 ? @"@3x" : (scale>1.5 ? @"@2x" : @"");
+    for (NSString *tag in @[suffix,@"@3x",@"@2x",@""]) {
+        NSString *file=[NSString stringWithFormat:@"/Library/Application Support/JBOOrganizer/%@%@.png",base,tag];
+        UIImage *asset=[UIImage imageWithContentsOfFile:JBOJBPath(file)];
+        if (asset) return asset;
+    }
+    return [UIImage systemImageNamed:@"square.grid.2x2.fill"];
 }
 - (NSString *)entryDisplayName { return self.state[@"entryAppearance"][@"name"] ?: self.defaultEntryName; }
 - (BOOL)entryIconHidden { return [self.state[@"entryAppearance"][@"iconHidden"] boolValue]; }

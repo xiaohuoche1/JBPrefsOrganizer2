@@ -31,4 +31,20 @@ static inline JBOEntryLayout JBOEntryLayoutMake(double width, double insetLeft, 
     r.chevronY = floor((r.height - 16.0) / 2.0);
     return r;
 }
+
+// Table-space edges and logical content offsets, taken from a laid-out native row.
+typedef struct { double left,right,pad,title,row; } JBOFit;
+static inline JBOEntryLayout JBOFitMake(double w,double left,double right,JBOFit m,double th,int rtl,int hidden) {
+    JBOEntryLayout r=JBOEntryLayoutMake(w,left,right,th,rtl,hidden);
+    double start=hidden ? m.pad : m.title, end=m.pad+20;
+    r.iconX=rtl ? r.width-m.pad-JBOIconSide : m.pad;
+    r.textX=rtl ? end : start;
+    r.textWidth=fmax(1,r.width-start-end);
+    r.height=fmax(m.row,r.titleHeight+16);
+    r.textY=(r.height-r.titleHeight)/2;
+    r.iconY=(r.height-JBOIconSide)/2;
+    r.chevronX=rtl ? m.pad : r.width-m.pad-9;
+    r.chevronY=floor((r.height-16)/2);
+    return r;
+}
 #endif

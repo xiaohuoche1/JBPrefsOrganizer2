@@ -9,6 +9,8 @@
 @property(nonatomic, strong) UIControl *button;
 @property(nonatomic, strong) UILabel *titleLabel;
 @property(nonatomic) UIEdgeInsets entryInsets;
+@property(nonatomic) JBOFit fit;
+@property(nonatomic,weak) UITableView *sourceTable;
 @property(nonatomic) CGFloat tableWidth;
 @property(nonatomic, strong) UIImageView *iconView;
 @property(nonatomic, strong) UITableViewCell *accessoryRow;
@@ -39,8 +41,7 @@
         self.titleLabel=[UILabel new]; self.titleLabel.text=@"插件归类";
         self.titleLabel.adjustsFontForContentSizeCategory=YES; self.titleLabel.numberOfLines=0;
         self.titleLabel.textColor=UIColor.labelColor; self.titleLabel.textAlignment=NSTextAlignmentNatural;
-        self.iconView=[[UIImageView alloc] initWithImage:[UIImage imageWithContentsOfFile:JBOJBPath(@"/Library/Application Support/JBOOrganizer/icon@3x.png")]];
-        if (!self.iconView.image) self.iconView.image=[UIImage systemImageNamed:@"square.grid.2x2.fill"];
+        self.iconView=[UIImageView new];
         self.iconView.tintColor=UIColor.systemIndigoColor;
         self.iconView.contentMode=UIViewContentModeScaleAspectFit; self.iconView.layer.cornerRadius=6.5;
         self.iconView.layer.cornerCurve=kCACornerCurveContinuous; self.iconView.clipsToBounds=YES;
@@ -88,6 +89,18 @@
     [self setNeedsLayout];
 }
 - (JBOEntryLayout)entryLayoutForWidth:(CGFloat)width {
+    if (self.joined && self.fit.row>0) {
+        JBOFit m=self.fit;
+        BOOL rtl=self.effectiveUserInterfaceLayoutDirection==UIUserInterfaceLayoutDirectionRightToLeft;
+        CGFloat dx=(self.tableWidth-width)/2;
+        UITableView *table=self.sourceTable;
+        if (table && [self isDescendantOfView:table] && fabs(width-self.bounds.size.width)<0.01)
+            dx=[self convertPoint:CGPointZero toView:table].x-table.bounds.origin.x;
+        CGFloat l=m.left-dx,r=m.right-(self.tableWidth-width-dx);
+        JBOEntryLayout g=JBOFitMake(width,l,r,m,1,rtl,self.iconView.hidden);
+        CGFloat h=[self.titleLabel sizeThatFits:CGSizeMake(g.textWidth,CGFLOAT_MAX)].height;
+        return JBOFitMake(width,l,r,m,h,rtl,self.iconView.hidden);
+    }
     CGFloat left=JBORowInset(self.tableWidth,width,self.entryInsets.left);
     CGFloat right=JBORowInset(self.tableWidth,width,self.entryInsets.right);
     JBOEntryLayout layout=JBOEntryLayoutMake(width,left,right,1,
@@ -111,7 +124,10 @@
     self.accessoryRow.frame=self.button.bounds;
     BOOL rtl=self.effectiveUserInterfaceLayoutDirection==UIUserInterfaceLayoutDirectionRightToLeft;
     CGFloat pixel=1.0/MAX(1.0,self.traitCollection.displayScale);
-    CGFloat lead=self.iconView.hidden ? 20 : 64;
+    CGFloat lead=rtl ? layout.width-layout.textX-layout.textWidth : layout.textX;
+    CGFloat margin=self.joined && self.fit.row>0 ? self.fit.pad : 20;
+    self.accessoryRow.directionalLayoutMargins=NSDirectionalEdgeInsetsMake(0,margin,0,margin);
+    self.divider.backgroundColor=self.sourceTable.separatorColor ?: UIColor.separatorColor;
     self.divider.hidden=self.applications && !self.joined;
     self.joinFill.hidden=!self.applications || !self.joined;
     self.divider.frame=CGRectMake(rtl ? 0 : lead,layout.height-pixel,MAX(0,layout.width-lead),pixel);
@@ -126,6 +142,8 @@
 @property(nonatomic,strong) JBOEntryRow *plugins;
 @property(nonatomic,strong) JBOEntryRow *apps;
 @property(nonatomic) UIEdgeInsets entryInsets;
+@property(nonatomic) JBOFit fit;
+@property(nonatomic,weak) UITableView *sourceTable;
 @property(nonatomic) CGFloat tableWidth;
 @property(nonatomic) BOOL joined;
 @end
@@ -141,6 +159,8 @@
 - (void)refreshFonts { [self.plugins refreshFonts]; [self.apps refreshFonts]; }
 - (void)refreshAppearance { [self.plugins refreshAppearance]; [self.apps refreshAppearance]; }
 - (void)syncRows {
+    self.plugins.fit=self.apps.fit=self.fit;
+    self.plugins.sourceTable=self.apps.sourceTable=self.sourceTable;
     self.plugins.tableWidth=self.apps.tableWidth=self.tableWidth;
     self.plugins.entryInsets=self.apps.entryInsets=self.entryInsets;
     self.plugins.joined=self.apps.joined=self.joined;
@@ -170,7 +190,9 @@
     CGFloat nativeHeight=MAX(0,self.nativeHeight);
     if (self.nativeFooter) self.nativeFooter.frame=CGRectMake(0,0,width,nativeHeight);
     CGFloat cardY=nativeHeight;
-    self.entryCard.frame=CGRectMake(0,cardY,width,MAX(0,self.bounds.size.height-cardY));
+    CGFloat actual=[self.entryCard desiredHeightForWidth:width];
+    if (self.entryCard.joined) cardY=self.bounds.size.height-actual;
+    self.entryCard.frame=CGRectMake(0,cardY,width,actual);
 }
 @end
 
@@ -188,6 +210,8 @@ static UITableView *JBORootTable(PSListController *root) {
 @property(nonatomic) CGFloat lastHeight;
 @property(nonatomic, strong) JBOHeader *card;
 @property(nonatomic) BOOL updating;
+@property(nonatomic,weak) UITableViewCell *sample;
+@property(nonatomic) BOOL pending;
 @end
 @implementation JBOPlacementState
 @end
@@ -224,6 +248,7 @@ static void JBORecordPlacement(id owner,NSArray *specs) {
         }
     }
     NSInteger section=network ? p.group : JBOPlacementSection(p,network);
+    if (state.section!=section || state.joined!=network) state.sample=nil;
     state.joined=network;
     if (state.section!=section) { state.nativeHeight=0; state.lastHeight=0; }
     state.section=section;
@@ -234,10 +259,69 @@ static JBOHeader *JBOEntryCardForTable(UITableView *table,id target,JBOPlacement
     if (card.joined!=state.joined) { card.joined=state.joined; [card setNeedsLayout]; }
     CGFloat width=table.bounds.size.width;
     UIEdgeInsets safe=table.safeAreaInsets;
+    card.sourceTable=table;
+    if (state.joined && (card.fit.row<1 || card.tableWidth!=width || !UIEdgeInsetsEqualToEdgeInsets(card.entryInsets,safe))) {
+        CGFloat l=MAX(safe.left,table.layoutMargins.left),r=MAX(safe.right,table.layoutMargins.right);
+        if (l<8 || r<8 || l+r>width-155) { l=safe.left+16; r=safe.right+16; }
+        CGFloat pad=MIN(20,MAX(16,MIN(l,r)));
+        JBOFit initial={l,r,pad,pad+45,table.rowHeight>=44 && table.rowHeight<=90 ? table.rowHeight : 44};
+        card.fit=initial; [card setNeedsLayout];
+    }
     if (card.tableWidth!=width || !UIEdgeInsetsEqualToEdgeInsets(card.entryInsets,safe)) {
         card.tableWidth=width; card.entryInsets=safe; [card setNeedsLayout];
     }
     return card;
+}
+// No row lookups in sizing or layout callbacks. Sample only after UIKit has
+// laid out the actual network cell, then adjust the cached header once on change.
+static void JBOQueueFit(PSListController *root, UITableView *table, JBOPlacementState *state) {
+    if (!state.joined || !state.sample || state.pending) return;
+    state.pending=YES;
+    __weak PSListController *owner=root;
+    __weak UITableView *list=table;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        state.pending=NO;
+        UITableView *t=list; UITableViewCell *cell=state.sample; JBOHeader *card=state.card;
+        if (!owner || !t.window || !state.joined || !card || state.updating || !cell || cell.hidden ||
+            ![cell isDescendantOfView:t] || t.hasUncommittedUpdates) return;
+        CGFloat w=t.bounds.size.width;
+        if (fabs(card.tableWidth-w)>0.5 || w<180) return;
+        CGRect box=[cell convertRect:cell.bounds toView:t];
+        CGFloat h=box.size.height;
+        if (h<38 || h>140 || box.size.width<160) return;
+        CGFloat l=CGRectGetMinX(box)-t.bounds.origin.x,r=w-l-box.size.width;
+        UIView *bg=cell.backgroundView;
+        if (bg && [bg isDescendantOfView:cell] && bg.bounds.size.width>160 && bg.bounds.size.width<box.size.width-1) {
+            CGRect b=[bg convertRect:bg.bounds toView:t];
+            l=CGRectGetMinX(b)-t.bounds.origin.x; r=w-l-b.size.width;
+        }
+        if (l<6 || r<6) { l=t.layoutMargins.left; r=t.layoutMargins.right; }
+        if (l<6 || r<6 || w-l-r<155) return;
+        BOOL rtl=t.effectiveUserInterfaceLayoutDirection==UIUserInterfaceLayoutDirectionRightToLeft;
+        CGFloat pad=MIN(20,MAX(16,MIN(l,r)));
+        UIImageView *icon=cell.imageView;
+        if (icon && icon.image && [icon isDescendantOfView:cell] && icon.bounds.size.width>15) {
+            CGRect k=[icon convertRect:icon.bounds toView:t];
+            CGFloat d=rtl ? CGRectGetMaxX(t.bounds)-r-CGRectGetMaxX(k) : CGRectGetMinX(k)-t.bounds.origin.x-l;
+            if (d>=9 && d<=26) pad=d;
+        }
+        CGFloat title=pad+45;
+        UILabel *label=cell.textLabel;
+        if (label && [label isDescendantOfView:cell] && label.bounds.size.width>1) {
+            CGRect k=[label convertRect:label.bounds toView:t];
+            CGFloat d=rtl ? CGRectGetMaxX(t.bounds)-r-CGRectGetMaxX(k) : CGRectGetMinX(k)-t.bounds.origin.x-l;
+            if (d>=pad+32 && d<=pad+64) title=d;
+        }
+        JBOFit prev=card.fit;
+        if (fabs(prev.left-l)<0.2 && fabs(prev.right-r)<0.2 && fabs(prev.pad-pad)<0.2 &&
+            fabs(prev.title-title)<0.2 && fabs(prev.row-h)<0.2) return;
+        JBOFit m={l,r,pad,title,h}; card.fit=m; [card setNeedsLayout];
+        CGFloat newHeight=[card desiredHeightForWidth:w];
+        if (state.lastHeight>0 && fabs(newHeight-state.lastHeight)>0.3 && !t.isEditing) {
+            state.lastHeight=newHeight;
+            [UIView performWithoutAnimation:^{ [t beginUpdates]; [t endUpdates]; }];
+        }
+    });
 }
 // Refresh only outside table delegates.
 static void JBOInstallEntryFooter(PSListController *root, BOOL returning) {
@@ -250,6 +334,7 @@ static void JBOInstallEntryFooter(PSListController *root, BOOL returning) {
         UIView *top=table.tableHeaderView;
         JBOSectionFooter *wrap=[top isKindOfClass:JBOSectionFooter.class] ? (JBOSectionFooter *)top : nil;
         JBOHeader *card=JBOEntryCardForTable(table,root,state);
+        JBOQueueFit(root,table,state);
         if (returning) { [card refreshFonts]; [card refreshAppearance]; [card setNeedsLayout]; }
         CGFloat width=table.bounds.size.width;
         CGFloat h=[card desiredHeightForWidth:width];
@@ -319,6 +404,11 @@ static BOOL JBOConcealsRootRow(PSListController *root, NSIndexPath *path) {
 - (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)path {
     UITableViewCell *cell=%orig;
     BOOL concealed=JBOConcealsRootRow((PSListController *)self,path);
+    JBOPlacementState *placement=JBOState(self);
+    if (placement.sample==cell) placement.sample=nil;
+    if (placement.joined && !concealed && path.section==placement.section && path.row==0) {
+        placement.sample=cell; JBOQueueFit((PSListController *)self,table,placement);
+    }
     cell.hidden=concealed; cell.accessibilityElementsHidden=concealed;
     return cell;
 }

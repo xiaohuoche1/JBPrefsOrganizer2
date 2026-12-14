@@ -3,6 +3,20 @@
 #include <stdio.h>
 
 int main(void) {
+    JBOFit fit={16,16,16,61,44};
+    JBOEntryLayout small=JBOFitMake(393,16,16,fit,21,0,0);
+    assert(small.width==361 && small.height==44 && small.x+small.iconX==32 && small.x+small.textX==77);
+    JBOFit large={20,20,20,64,49};
+    for (int n=0;n<2;n++) for (int rtl=0;rtl<2;rtl++) for (int hidden=0;hidden<2;hidden++) {
+        JBOFit f=n?large:fit;
+        for(int w=320;w<1000;w+=7) for(int inset=0;inset<=16;inset+=4) {
+            JBOEntryLayout r=JBOFitMake(w-2*inset,f.left-inset,f.right-inset,f,21,rtl,hidden);
+            assert(r.x+inset==f.left && r.width==w-f.left-f.right && r.height==f.row);
+            assert((rtl?r.width-r.iconX-29:r.iconX)==f.pad);
+            assert((rtl?r.width-r.textX-r.textWidth:r.textX)==(hidden?f.pad:f.title));
+            assert(JBOFitMake(w,f.left,f.right,f,91,rtl,hidden).height>=107);
+        }
+    }
     unsigned cases=0;
     for (int host=390; host<=430; host+=2) {
         double inset=JBORowInset(430,host,0);
