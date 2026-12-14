@@ -9,6 +9,7 @@
 @property(nonatomic, strong) UIControl *button;
 @property(nonatomic, strong) UILabel *titleLabel;
 @property(nonatomic) UIEdgeInsets entryInsets;
+@property(nonatomic) CGFloat tableWidth;
 @property(nonatomic, strong) UIImageView *iconView;
 @property(nonatomic, strong) UIImageView *chevron;
 - (instancetype)initWithTarget:(id)target;
@@ -22,7 +23,7 @@
     if ((self=[super initWithFrame:CGRectMake(0,0,390,80)])) {
         self.backgroundColor=UIColor.clearColor;
         self.button=[UIControl new]; self.button.backgroundColor=UIColor.secondarySystemGroupedBackgroundColor;
-        self.button.layer.cornerRadius=18; self.button.layer.cornerCurve=kCACornerCurveContinuous;
+        self.button.layer.cornerRadius=10; self.button.layer.cornerCurve=kCACornerCurveContinuous;
         self.button.clipsToBounds=YES;
         [self.button addTarget:target action:NSSelectorFromString(@"jboOpenOrganizer") forControlEvents:UIControlEventTouchUpInside];
         [self.button addTarget:self action:@selector(pressBegan) forControlEvents:UIControlEventTouchDown|UIControlEventTouchDragEnter];
@@ -35,7 +36,7 @@
         self.iconView=[[UIImageView alloc] initWithImage:[UIImage imageWithContentsOfFile:JBOJBPath(@"/Library/Application Support/JBOOrganizer/icon@3x.png")]];
         if (!self.iconView.image) self.iconView.image=[UIImage systemImageNamed:@"square.grid.2x2.fill"];
         self.iconView.tintColor=UIColor.systemIndigoColor;
-        self.iconView.contentMode=UIViewContentModeScaleAspectFit; self.iconView.layer.cornerRadius=10;
+        self.iconView.contentMode=UIViewContentModeScaleAspectFit; self.iconView.layer.cornerRadius=6.5;
         self.iconView.layer.cornerCurve=kCACornerCurveContinuous; self.iconView.clipsToBounds=YES;
         self.chevron=[[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"chevron.forward"]]; self.chevron.tintColor=UIColor.tertiaryLabelColor; self.chevron.contentMode=UIViewContentModeScaleAspectFit;
         for (UIView *v in @[self.iconView,self.titleLabel,self.chevron]) { v.userInteractionEnabled=NO; v.isAccessibilityElement=NO; [self.button addSubview:v]; }
@@ -54,8 +55,8 @@
     self.iconView.hidden=store.entryIconHidden;
 }
 - (void)refreshFonts {
-    self.titleLabel.font=[[UIFontMetrics metricsForTextStyle:UIFontTextStyleHeadline]
-        scaledFontForFont:[UIFont systemFontOfSize:17 weight:UIFontWeightSemibold]
+    self.titleLabel.font=[[UIFontMetrics metricsForTextStyle:UIFontTextStyleBody]
+        scaledFontForFont:[UIFont systemFontOfSize:17 weight:UIFontWeightRegular]
         compatibleWithTraitCollection:self.traitCollection];
 }
 - (void)pressBegan { self.button.backgroundColor=UIColor.tertiarySystemGroupedBackgroundColor; }
@@ -66,10 +67,12 @@
     [self setNeedsLayout];
 }
 - (JBOEntryLayout)entryLayoutForWidth:(CGFloat)width {
-    JBOEntryLayout layout=JBOEntryLayoutMake(width,self.entryInsets.left,self.entryInsets.right,1,
+    CGFloat left=JBORowInset(self.tableWidth,width,self.entryInsets.left);
+    CGFloat right=JBORowInset(self.tableWidth,width,self.entryInsets.right);
+    JBOEntryLayout layout=JBOEntryLayoutMake(width,left,right,1,
         self.effectiveUserInterfaceLayoutDirection==UIUserInterfaceLayoutDirectionRightToLeft,self.iconView.hidden);
     CGFloat titleHeight=[self.titleLabel sizeThatFits:CGSizeMake(layout.textWidth,CGFLOAT_MAX)].height;
-    return JBOEntryLayoutMake(width,self.entryInsets.left,self.entryInsets.right,titleHeight,
+    return JBOEntryLayoutMake(width,left,right,titleHeight,
         self.effectiveUserInterfaceLayoutDirection==UIUserInterfaceLayoutDirectionRightToLeft,self.iconView.hidden);
 }
 - (CGFloat)desiredHeightForWidth:(CGFloat)width {
@@ -80,7 +83,7 @@
     [super layoutSubviews]; CGFloat w=self.bounds.size.width;
     JBOEntryLayout layout=[self entryLayoutForWidth:w];
     self.button.frame=CGRectMake(layout.x,12,layout.width,layout.height);
-    self.iconView.frame=CGRectMake(layout.iconX,layout.iconY,40,40);
+    self.iconView.frame=CGRectMake(layout.iconX,layout.iconY,JBOIconSide,JBOIconSide);
     self.titleLabel.frame=CGRectMake(layout.textX,layout.textY,layout.textWidth,layout.titleHeight);
     self.chevron.frame=CGRectMake(layout.chevronX,layout.chevronY,9,16);
 }
@@ -155,7 +158,11 @@ static void JBORecordPlacement(id owner,NSArray *specs) {
 static JBOHeader *JBOEntryCardForTable(UITableView *table,id target,JBOPlacementState *state) {
     if (!state.card) state.card=[[JBOHeader alloc] initWithTarget:target];
     JBOHeader *card=state.card;
-    card.entryInsets=table.safeAreaInsets;
+    CGFloat width=table.bounds.size.width;
+    UIEdgeInsets safe=table.safeAreaInsets;
+    if (card.tableWidth!=width || !UIEdgeInsetsEqualToEdgeInsets(card.entryInsets,safe)) {
+        card.tableWidth=width; card.entryInsets=safe; [card setNeedsLayout];
+    }
     return card;
 }
 // Only update an actual table header if the network group is first: the native
