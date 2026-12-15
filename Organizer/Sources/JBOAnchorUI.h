@@ -75,7 +75,8 @@ static UITableViewCell *JBOReconcile(PSListController *root,UITableView *t,JBOPl
         JBOSetContact(card,NO); JBORetryFit(root,t,state); return nil;
     }
     if (visibleRank<mappedRank && visible!=mapped) visible=-1;
-    NSInteger target=JBOLiveSection(state.section,mapped,mappedRank,visible,visibleRank);
+    NSInteger target=JBOStableSection(state.section,mapped,mappedRank,visible,visibleRank,state.confirmed);
+    if (visible>=0 && visibleRank>=mappedRank) state.confirmed=YES;
     BOOL network=state.joined || visibleRank>=JBOWireless;
     if (!network) target=state.section;
     BOOL move=state.section!=target || state.joined!=network;

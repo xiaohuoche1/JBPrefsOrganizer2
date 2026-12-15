@@ -50,6 +50,14 @@ int main(void) {
     CHECK(JBORepairNeeded(0,1,1,0));
     CHECK(!JBORepairNeeded(0,1,0,0));
     CHECK(JBORepairNeeded(1,1,1,1));
+    CHECK(JBOStableSection(1,0,JBOFlight,-1,0,1)==1);
+    CHECK(JBOStableSection(1,0,JBOFlight,-1,0,0)==0);
+    CHECK(JBOStableSection(1,0,JBOFlight,0,JBOFlight,1)==0);
+    CHECK(JBOStableSection(1,0,JBOFlight,0,JBOWeakLink,1)==0);
+    for (int i=0;i<100;i++) {
+        CHECK(JBOStableSection(1,0,JBOFlight,-1,0,1)==1);
+        CHECK(!JBORepairNeeded(0,0,1,0));
+    }
     long section=0;
     for (int k=0;k<100;k++) {
         long target=(k+1)%2;

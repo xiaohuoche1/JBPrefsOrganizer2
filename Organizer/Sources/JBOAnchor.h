@@ -31,6 +31,12 @@ static inline long JBOLiveSection(long cached, long mapped, int mappedRank,
     if (mapped>=0 && mappedRank>0) return mapped;
     return cached;
 }
+// A native mapping can remain stale after an accessory section is inserted.
+// Keep a path already verified on screen until the specifier revision changes.
+static inline long JBOStableSection(long cached,long mapped,int mappedRank,long visible,int visibleRank,int confirmed) {
+    if (confirmed && visible<0) return cached;
+    return JBOLiveSection(cached,mapped,mappedRank,visible,visibleRank);
+}
 static inline int JBOIsFlush(int attached, int firstRow, double gap, double scale) {
     return attached && firstRow && isfinite(gap) && fabs(gap)<=1.0/(scale>1 ? scale : 1)+0.001;
 }
