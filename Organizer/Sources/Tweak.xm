@@ -3,6 +3,7 @@
 #import <objc/runtime.h>
 #import "JBOLayout.h"
 #import "JBOPlacement.h"
+#import "JBOAnchor.h"
 
 // Network header, with the account footer retained as fallback. No new rows.
 @interface JBOEntryRow : UIView
@@ -19,6 +20,7 @@
 @property(nonatomic, strong) UIView *rightFill;
 @property(nonatomic) BOOL joined;
 @property(nonatomic) BOOL applications;
+@property(nonatomic) BOOL flush;
 - (instancetype)initWithTarget:(id)target applications:(BOOL)apps;
 - (CGFloat)desiredHeightForWidth:(CGFloat)width;
 - (JBOEntryLayout)entryLayoutForWidth:(CGFloat)width;
@@ -55,10 +57,10 @@
         self.accessoryRow.directionalLayoutMargins=NSDirectionalEdgeInsetsMake(0,20,0,20);
         self.accessoryRow.accessibilityElementsHidden=YES;
         self.divider=[UIView new]; self.divider.backgroundColor=UIColor.separatorColor;
-        self.joinFill=[UIView new]; self.joinFill.userInteractionEnabled=NO;
+        self.joinFill=[UIView new]; self.joinFill.userInteractionEnabled=NO; self.joinFill.hidden=YES;
         self.joinFill.backgroundColor=UIColor.secondarySystemGroupedBackgroundColor;
         [self addSubview:self.joinFill];
-        self.rightFill=[UIView new]; self.rightFill.userInteractionEnabled=NO;
+        self.rightFill=[UIView new]; self.rightFill.userInteractionEnabled=NO; self.rightFill.hidden=YES;
         self.rightFill.backgroundColor=UIColor.secondarySystemGroupedBackgroundColor;
         [self addSubview:self.rightFill];
         for (UIView *v in @[self.accessoryRow,self.iconView,self.titleLabel,self.divider]) { v.userInteractionEnabled=NO; v.isAccessibilityElement=NO; [self.button addSubview:v]; }
@@ -117,7 +119,7 @@
     [super layoutSubviews]; CGFloat w=self.bounds.size.width;
     JBOEntryLayout layout=[self entryLayoutForWidth:w];
     self.button.layer.maskedCorners=!self.applications ? (kCALayerMinXMinYCorner|kCALayerMaxXMinYCorner) :
-        (self.joined ? 0 : (kCALayerMinXMaxYCorner|kCALayerMaxXMaxYCorner));
+        (self.joined && self.flush ? 0 : (kCALayerMinXMaxYCorner|kCALayerMaxXMaxYCorner));
     self.button.frame=CGRectMake(layout.x,0,layout.width,layout.height);
     self.iconView.frame=CGRectMake(layout.iconX,layout.iconY,JBOIconSide,JBOIconSide);
     self.titleLabel.frame=CGRectMake(layout.textX,layout.textY,layout.textWidth,layout.titleHeight);
@@ -128,8 +130,8 @@
     CGFloat margin=self.joined && self.fit.row>0 ? self.fit.pad : 20;
     self.accessoryRow.directionalLayoutMargins=NSDirectionalEdgeInsetsMake(0,margin,0,margin);
     self.divider.backgroundColor=self.sourceTable.separatorColor ?: UIColor.separatorColor;
-    self.divider.hidden=self.applications && !self.joined;
-    self.joinFill.hidden=!self.applications || !self.joined;
+    self.divider.hidden=self.applications && !(self.joined && self.flush);
+    self.joinFill.hidden=!self.applications || !self.joined || !self.flush;
     self.divider.frame=CGRectMake(rtl ? 0 : lead,layout.height-pixel,MAX(0,layout.width-lead),pixel);
     // Back the two rounded shoulders, never cover an icon or intercept a tap.
     self.rightFill.hidden=self.joinFill.hidden;
@@ -212,6 +214,13 @@ static UITableView *JBORootTable(PSListController *root) {
 @property(nonatomic) BOOL updating;
 @property(nonatomic,weak) UITableViewCell *sample;
 @property(nonatomic) BOOL pending;
+@property(nonatomic,strong) PSSpecifier *anchor;
+@property(nonatomic) int anchorRank;
+@property(nonatomic) NSUInteger revision;
+@property(nonatomic) BOOL dirty;
+@property(nonatomic) BOOL attempted;
+@property(nonatomic) NSUInteger retries;
+@property(nonatomic) BOOL retryScheduled;
 @end
 @implementation JBOPlacementState
 @end
@@ -229,29 +238,37 @@ static JBORole JBOReadRole(id value) {
     if (![value isKindOfClass:NSString.class]) return JBOUnknown;
     return JBORoleForToken([(NSString *)value UTF8String]);
 }
+#import "JBOAnchorUI.h"
 static void JBORecordPlacement(id owner,NSArray *specs) {
-    if (![specs isKindOfClass:NSArray.class] || !specs.count) return;
+    if (![specs isKindOfClass:NSArray.class]) return;
     JBOPlacementState *state=JBOState(owner);
-    if ([state.snapshot isEqualToArray:specs]) return;
-    state.snapshot=specs;
-    JBOPlacement p=JBOPlacementStart(); int network=0;
-    for (id obj in state.snapshot) {
+    BOOL had=state.snapshot!=nil;
+    BOOL changed=![state.snapshot isEqualToArray:specs];
+    JBOPlacement p=JBOPlacementStart(); int best=0; NSInteger hint=-1;
+    PSSpecifier *winner=nil;
+    for (id obj in specs) {
         if (![obj isKindOfClass:PSSpecifier.class]) continue;
         PSSpecifier *spec=obj;
         JBORole role=JBOReadRole(spec.identifier);
-        if (role==JBOUnknown) role=JBOReadRole([spec propertyForKey:@"cellClass"]);
-        if (role==JBOUnknown) role=JBOReadRole([spec propertyForKey:@"detail"]);
-        if (role==JBOUnknown) role=JBOReadRole([spec propertyForKey:@"bundle"]);
-        if (JBOPlacementStep(&p,spec.cellType==PSGroupCell,role)) {
-            network=role==JBONetwork;
-            if (network) break;
-        }
+        (void)JBOPlacementStep(&p,spec.cellType==PSGroupCell,role);
+        int rank=JBOSpecRank(spec);
+        if (rank>best) { best=rank; hint=p.group; winner=spec; }
+        if (best==JBOFlight) break;
     }
-    NSInteger section=network ? p.group : JBOPlacementSection(p,network);
-    if (state.section!=section || state.joined!=network) state.sample=nil;
-    state.joined=network;
-    if (state.section!=section) { state.nativeHeight=0; state.lastHeight=0; }
-    state.section=section;
+    changed=changed || state.anchor!=winner || state.anchorRank!=best;
+    if (!changed) return;
+    state.snapshot=[specs copy]; state.revision++; state.retries=0;
+    state.anchor=winner; state.anchorRank=best; state.sample=nil;
+    if (!had) {
+        state.section=best ? hint : JBOPlacementSection(p,0);
+        state.joined=best>0;
+    } else if (!best) {
+        state.section=JBOPlacementSection(p,0); state.joined=NO;
+    }
+    // Keep the last actual mapping until the async identity pass. Never
+    // overwrite it with a counted group number after a dynamic update.
+    state.dirty=had; state.attempted=NO;
+    JBOSetContact(state.card,NO);
 }
 static JBOHeader *JBOEntryCardForTable(UITableView *table,id target,JBOPlacementState *state) {
     if (!state.card) state.card=[[JBOHeader alloc] initWithTarget:target];
@@ -275,15 +292,16 @@ static JBOHeader *JBOEntryCardForTable(UITableView *table,id target,JBOPlacement
 // No row lookups in sizing or layout callbacks. Sample only after UIKit has
 // laid out the actual network cell, then adjust the cached header once on change.
 static void JBOQueueFit(PSListController *root, UITableView *table, JBOPlacementState *state) {
-    if (!state.joined || !state.sample || state.pending) return;
+    if (!state.snapshot || state.pending) return;
     state.pending=YES;
     __weak PSListController *owner=root;
     __weak UITableView *list=table;
     dispatch_async(dispatch_get_main_queue(), ^{
         state.pending=NO;
-        UITableView *t=list; UITableViewCell *cell=state.sample; JBOHeader *card=state.card;
-        if (!owner || !t.window || !state.joined || !card || state.updating || !cell || cell.hidden ||
-            ![cell isDescendantOfView:t] || t.hasUncommittedUpdates) return;
+        UITableView *t=list; PSListController *host=owner;
+        if (!host || !t) return;
+        UITableViewCell *cell=JBOReconcile(host,t,state); JBOHeader *card=state.card;
+        if (!cell || !state.joined || !card) return;
         CGFloat w=t.bounds.size.width;
         if (fabs(card.tableWidth-w)>0.5 || w<180) return;
         CGRect box=[cell convertRect:cell.bounds toView:t];
@@ -319,7 +337,11 @@ static void JBOQueueFit(PSListController *root, UITableView *table, JBOPlacement
         CGFloat newHeight=[card desiredHeightForWidth:w];
         if (state.lastHeight>0 && fabs(newHeight-state.lastHeight)>0.3 && !t.isEditing) {
             state.lastHeight=newHeight;
-            [UIView performWithoutAnimation:^{ [t beginUpdates]; [t endUpdates]; }];
+            JBOSetContact(card,NO);
+            state.updating=YES;
+            @try { [UIView performWithoutAnimation:^{ [t beginUpdates]; [t endUpdates]; }]; }
+            @finally { state.updating=NO; }
+            JBORetryFit(host,t,state);
         }
     });
 }
@@ -342,7 +364,7 @@ static void JBOInstallEntryFooter(PSListController *root, BOOL returning) {
             if (wrap) table.tableHeaderView=wrap.nativeFooter;
             // Remeasure a changed custom name only after returning from the editor.
             if (returning && state.lastHeight>0 && fabs(state.lastHeight-h)>0.5 && !table.hasUncommittedUpdates) {
-                state.lastHeight=h; [table reloadData];
+                state.lastHeight=h; state.dirty=YES;
             }
             return;
         }
@@ -406,9 +428,7 @@ static BOOL JBOConcealsRootRow(PSListController *root, NSIndexPath *path) {
     BOOL concealed=JBOConcealsRootRow((PSListController *)self,path);
     JBOPlacementState *placement=JBOState(self);
     if (placement.sample==cell) placement.sample=nil;
-    if (placement.joined && !concealed && path.section==placement.section && path.row==0) {
-        placement.sample=cell; JBOQueueFit((PSListController *)self,table,placement);
-    }
+    JBOQueueFit((PSListController *)self,table,placement);
     cell.hidden=concealed; cell.accessibilityElementsHidden=concealed;
     return cell;
 }
@@ -426,6 +446,7 @@ static BOOL JBOConcealsRootRow(PSListController *root, NSIndexPath *path) {
     JBOPlacementState *state=JBOState(self);
     if (!state.joined || !state.snapshot || section!=state.section) return native;
     JBOHeader *card=JBOEntryCardForTable(table,self,state);
+    JBOSetContact(card,NO);
     JBOSectionFooter *footer=[JBOSectionFooter new];
     footer.clipsToBounds=NO; footer.backgroundColor=UIColor.clearColor; footer.nativeFooter=native; footer.entryCard=card;
     footer.nativeHeight=state.nativeHeight;
@@ -449,6 +470,7 @@ static BOOL JBOConcealsRootRow(PSListController *root, NSIndexPath *path) {
     JBOPlacementState *state=JBOState(self);
     if (state.joined || !state.snapshot || section!=state.section) return native;
     JBOHeader *card=JBOEntryCardForTable(table,self,state);
+    JBOSetContact(card,NO);
     JBOSectionFooter *footer=[JBOSectionFooter new];
     footer.backgroundColor=UIColor.clearColor; footer.nativeFooter=native; footer.entryCard=card;
     footer.nativeHeight=state.nativeHeight;

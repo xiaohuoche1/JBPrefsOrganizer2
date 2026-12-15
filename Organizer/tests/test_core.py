@@ -56,7 +56,7 @@ check('subtitle' not in tweak.lower() and 'subtitle' not in (ROOT/'Sources/JBOLa
       'no subtitle, invisible label or subtitle spacing')
 network_header=tweak.split('- (CGFloat)tableView:(UITableView *)table heightForHeaderInSection:',1)[1].split('- (CGFloat)tableView:(UITableView *)table heightForFooterInSection:',1)[0]
 check(network_header.count('!state.joined || !state.snapshot')==2 and network_header.count('(&%orig) ? %orig')==2,'cached network group only, guard optional originals')
-for needle in ('UITableViewCellAccessoryDisclosureIndicator', 'self.accessoryRow.frame=self.button.bounds', 'self.joinFill.userInteractionEnabled=NO','self.joined ? 0 : 20','UIColor.separatorColor','network ? p.group','if (network) break;'):
+for needle in ('UITableViewCellAccessoryDisclosureIndicator', 'self.accessoryRow.frame=self.button.bounds', 'self.joinFill.userInteractionEnabled=NO','self.joined ? 0 : 20','UIColor.separatorColor'):
     check(needle in tweak,'joined row '+needle)
 check('chevron.forward' not in tweak, 'no shrunken symbol')
 footer=tweak.split('- (CGFloat)tableView:(UITableView *)table heightForFooterInSection:',1)[1].split('- (void)viewWillAppear:',1)[0]
@@ -130,7 +130,7 @@ for needle in ('JBOEntryPNGByteLimit', 'JBOEntryCopyBoundedImageFile', 'generati
 check('self.jboCancelButton.enabled = !self.jboPicking && !self.jboSaving && !self.jboDismissing' in entry,'cloud import leaves Cancel usable')
 check('self.jboBusy = NO; [self jboInvalidateImport]' in entry,'cancel cloud import invalidates asynchronous completion')
 check('CGImageSourceGetStatusAtIndex(src,0)==kCGImageStatusComplete' in core,'reject metadata-only corrupt encoded pixels')
-for needle in ('self.apps.frame=CGRectMake(0,y+first', 'self.divider.hidden=self.applications && !self.joined', 'controller.applications=YES', 'applicationCatalog] isConcealedSpecifier:spec', 'self.plugins desiredHeightForWidth:width]+[self.apps desiredHeightForWidth:width]'):
+for needle in ('self.apps.frame=CGRectMake(0,y+first', 'self.divider.hidden=self.applications && !(self.joined && self.flush)', 'controller.applications=YES', 'applicationCatalog] isConcealedSpecifier:spec', 'self.plugins desiredHeightForWidth:width]+[self.apps desiredHeightForWidth:width]'):
     check(needle in tweak,'two joined rows '+needle)
 for needle in ('initWithStore:host.jboStore', 'initWithItem:item store:host.jboStore', 'JBOStoreDidChangeNotification object:self.jboStore', 'JBOCatalogDidChangeNotification object:self.jboCatalog'):
     check(needle in ui,'editor and notification isolation '+needle)
