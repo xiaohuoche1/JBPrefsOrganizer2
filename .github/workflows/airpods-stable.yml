@@ -1,0 +1,50 @@
+name: Pin visible-confirmed network path
+on:
+  push:
+    branches: [tmp/organizer-205-airpods]
+    paths: [.github/workflows/airpods-stable.yml]
+permissions:
+  contents: write
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - working-directory: Organizer
+        run: |
+          set -eu
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('Sources/Tweak.xm');s=p.read_text();assert '@property(nonatomic) NSUInteger revision;' in s
+          s=s.replace('@property(nonatomic) NSUInteger revision;', '@property(nonatomic) NSUInteger revision;\n@property(nonatomic) BOOL confirmed;')
+          s=s.replace('state.snapshot=[specs copy]; state.revision++; state.retries=0;', 'state.snapshot=[specs copy]; state.revision++; state.retries=0; state.confirmed=NO;');p.write_text(s)
+          p=Path('Sources/JBOAnchor.h');s=p.read_text();a=s.index('static inline int JBOIsFlush')
+          s=s[:a]+'''// A native mapping can remain stale after an accessory section is inserted.
+          // Keep a path already verified on screen until the specifier revision changes.
+          static inline long JBOStableSection(long cached,long mapped,int mappedRank,long visible,int visibleRank,int confirmed) {
+              if (confirmed && visible<0) return cached;
+              return JBOLiveSection(cached,mapped,mappedRank,visible,visibleRank);
+          }
+          '''+s[a:];p.write_text(s)
+          p=Path('Sources/JBOAnchorUI.h');s=p.read_text();old='NSInteger target=JBOLiveSection(state.section,mapped,mappedRank,visible,visibleRank);';assert old in s
+          s=s.replace(old,'''NSInteger target=JBOStableSection(state.section,mapped,mappedRank,visible,visibleRank,state.confirmed);
+              if (visible>=0 && visibleRank>=mappedRank) state.confirmed=YES;''');p.write_text(s)
+          p=Path('tests/test_anchor.c');s=p.read_text();a=s.index('    long section=0;')
+          s=s[:a]+'''    CHECK(JBOStableSection(1,0,JBOFlight,-1,0,1)==1);
+              CHECK(JBOStableSection(1,0,JBOFlight,-1,0,0)==0);
+              CHECK(JBOStableSection(1,0,JBOFlight,0,JBOFlight,1)==0);
+              CHECK(JBOStableSection(1,0,JBOFlight,0,JBOWeakLink,1)==0);
+              for (int i=0;i<100;i++) {
+                  CHECK(JBOStableSection(1,0,JBOFlight,-1,0,1)==1);
+                  CHECK(!JBORepairNeeded(0,0,1,0));
+              }
+          '''+s[a:];p.write_text(s)
+          PY
+          python3 tests/test_core.py
+          cc -std=c11 -Wall -Wextra -Werror -ISources tests/test_anchor.c -lm -o /tmp/anchor
+          /tmp/anchor
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add Sources/Tweak.xm Sources/JBOAnchor.h Sources/JBOAnchorUI.h tests/test_anchor.c
+          git commit -m 'Keep on-screen-confirmed network section when a stale native mapping returns offscreen'
+          git push origin HEAD:refs/heads/tmp/organizer-205-airpods
