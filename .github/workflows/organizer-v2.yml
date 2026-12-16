@@ -1,13 +1,10 @@
-name: Organizer AirPods dynamic placement
+name: Organizer 2.0.6 controls and artwork
 on:
   workflow_dispatch:
-  push:
-    branches: [tmp/organizer-205-airpods]
-    paths: [Organizer/**, .github/workflows/organizer-v2.yml]
 permissions:
   contents: read
 concurrency:
-  group: organizer-airpods-${{ github.ref }}
+  group: organizer-206-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   build:
@@ -28,6 +25,7 @@ jobs:
           set -euo pipefail
           git rev-parse HEAD > SOURCE_COMMIT
           python3 tests/test_core.py | tee core-tests.json
+          python3 tests/test_controls.py | tee controls-tests.json
           cc -std=c11 -Wall -Wextra -Werror -ISources tests/test_anchor.c -lm -o /tmp/anchor
           /tmp/anchor | tee anchor-tests.json
           clang -std=c11 -Wall -Wextra -Werror -fsanitize=undefined -fsanitize-trap=undefined -ISources tests/test_anchor.c -lm -o /tmp/anchor-ubsan
@@ -72,16 +70,16 @@ jobs:
             rm -rf packages
             make clean package THEOS_PACKAGE_SCHEME="$SCHEME" THEOS_PACKAGE_DEBUG=0 2>&1 | tee "$SCHEME-build.log"
             test "$(find packages -name '*.deb' -type f | wc -l | tr -d ' ')" = 1
-            cp packages/*.deb "dist/JiboOrganizer_2.0.5_$SCHEME.deb"
-            python3 tests/verify_deb.py "dist/JiboOrganizer_2.0.5_$SCHEME.deb" "$SCHEME" 2>&1 | tee "$SCHEME-verification.log"
+            cp packages/*.deb "dist/JiboOrganizer_2.0.6_$SCHEME.deb"
+            python3 tests/verify_deb.py "dist/JiboOrganizer_2.0.6_$SCHEME.deb" "$SCHEME" 2>&1 | tee "$SCHEME-verification.log"
           done
-          git -C .. archive --format=zip HEAD Organizer .github/workflows/organizer-v2.yml > dist/Organizer_2.0.5_source.zip
+          git -C .. archive --format=zip HEAD Organizer .github/workflows/organizer-v2.yml > dist/Organizer_2.0.6_source.zip
           cp SOURCE_COMMIT *-tests.json theos-submodules.txt toolchain.txt README.md RELEASE_NOTES.md *-build.log *-verification.log packaging-tools.log dist/
-          (cd dist && shasum -a 256 JiboOrganizer_*.deb Organizer_2.0.5_source.zip > SHA256SUMS)
+          (cd dist && shasum -a 256 JiboOrganizer_*.deb Organizer_2.0.6_source.zip > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: JiboOrganizer-205-icons
+          name: JiboOrganizer-206-controls
           path: |
             Organizer/dist/
             Organizer/*-build.log
