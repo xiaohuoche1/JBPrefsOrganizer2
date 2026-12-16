@@ -1,5 +1,6 @@
 name: Organizer AirPods dynamic placement
 on:
+  workflow_dispatch:
   push:
     branches: [tmp/organizer-205-airpods]
     paths: [Organizer/**, .github/workflows/organizer-v2.yml]
