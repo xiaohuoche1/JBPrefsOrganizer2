@@ -1,10 +1,10 @@
-name: Organizer 2.0.6 controls and artwork
+name: Organizer 2.0.7 cold-start catalog fix
 on:
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: organizer-206-${{ github.ref }}
+  group: organizer-207-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   build:
@@ -20,11 +20,12 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
-      - name: Layout and storage tests
+      - name: Catalog, layout and real storage tests
         run: |
           set -euo pipefail
           git rev-parse HEAD > SOURCE_COMMIT
           python3 tests/test_core.py | tee core-tests.json
+          python3 tests/test_catalog.py | tee catalog-tests.json
           python3 tests/test_controls.py | tee controls-tests.json
           cc -std=c11 -Wall -Wextra -Werror -ISources tests/test_anchor.c -lm -o /tmp/anchor
           /tmp/anchor | tee anchor-tests.json
@@ -62,7 +63,7 @@ jobs:
           echo "THEOS=$THEOS" >> "$GITHUB_ENV"
           { sw_vers; uname -m; xcodebuild -version; xcrun clang --version; echo "SDK $SDK_VER"; git -C "$THEOS" rev-parse HEAD; } | tee toolchain.txt
           git -C "$THEOS" submodule status --recursive > theos-submodules.txt
-      - name: Dual builds and verification
+      - name: Dual builds and Apple verification
         run: |
           set -euo pipefail
           mkdir -p dist
@@ -70,16 +71,16 @@ jobs:
             rm -rf packages
             make clean package THEOS_PACKAGE_SCHEME="$SCHEME" THEOS_PACKAGE_DEBUG=0 2>&1 | tee "$SCHEME-build.log"
             test "$(find packages -name '*.deb' -type f | wc -l | tr -d ' ')" = 1
-            cp packages/*.deb "dist/JiboOrganizer_2.0.6_$SCHEME.deb"
-            python3 tests/verify_deb.py "dist/JiboOrganizer_2.0.6_$SCHEME.deb" "$SCHEME" 2>&1 | tee "$SCHEME-verification.log"
+            cp packages/*.deb "dist/JiboOrganizer_2.0.7_$SCHEME.deb"
+            python3 tests/verify_deb.py "dist/JiboOrganizer_2.0.7_$SCHEME.deb" "$SCHEME" 2>&1 | tee "$SCHEME-verification.log"
           done
-          git -C .. archive --format=zip HEAD Organizer .github/workflows/organizer-v2.yml > dist/Organizer_2.0.6_source.zip
+          git -C .. archive --format=zip HEAD Organizer .github/workflows/organizer-v2.yml > dist/Organizer_2.0.7_source.zip
           cp SOURCE_COMMIT *-tests.json theos-submodules.txt toolchain.txt README.md RELEASE_NOTES.md *-build.log *-verification.log packaging-tools.log dist/
-          (cd dist && shasum -a 256 JiboOrganizer_*.deb Organizer_2.0.6_source.zip > SHA256SUMS)
+          (cd dist && shasum -a 256 JiboOrganizer_*.deb Organizer_2.0.7_source.zip > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: JiboOrganizer-206-controls
+          name: JiboOrganizer-207-coldstart
           path: |
             Organizer/dist/
             Organizer/*-build.log
