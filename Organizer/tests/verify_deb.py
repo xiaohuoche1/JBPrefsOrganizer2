@@ -40,7 +40,7 @@ with tempfile.TemporaryDirectory() as td:
     entry=plistlib.loads(control_entry.read_bytes())['entry']
     test(entry.get('detail')=='JBOSettingsController' and entry.get('id')=='JBOOrganizerControls' and not entry.get('bundle'),'inline native control entry always available')
     test('https://' in run('dpkg-deb','-f',str(pkg),'Icon'),'remote package icon')
-    for name,side in [('Apps.png',29),('Apps@2x.png',58),('Apps@3x.png',87),('PackageIcon.png',256),('PackageIcon@2x.png',116),('PackageIcon@3x.png',174)]:
+    for name,side in [('Apps.png',29),('Apps@2x.png',58),('Apps@3x.png',87),('Plugins.png',29),('Plugins@2x.png',58),('Plugins@3x.png',87),('PackageIcon.png',256),('PackageIcon@2x.png',116),('PackageIcon@3x.png',174)]:
         image=base/'Library/Application Support/JBOOrganizer'/name
         test(image.is_file(),'new asset '+name)
         test(struct.unpack_from('>II',image.read_bytes(),16)==(side,side),'new asset dimensions '+name)

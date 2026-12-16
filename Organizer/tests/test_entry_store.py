@@ -245,7 +245,8 @@ static void Cases(void) {
         JBOStore *apps=[[JBOStore alloc] initWithApplications:YES];
         Check([apps.entryDisplayName isEqual:@"应用归类"] && ![apps.statePath isEqual:plugins.statePath], @"distinct app defaults and path");
         Check([[apps defaultEntryIcon].representation hasSuffix:@"/Apps@3x.png"], @"application entry artwork");
-        Check([[plugins defaultEntryIcon].representation hasSuffix:@"/icon@3x.png"], @"plugin entry artwork");
+        Check([[plugins defaultEntryIcon].representation hasSuffix:@"/Plugins@3x.png"], @"plugin entry artwork");
+        Check(![[[plugins defaultEntryIcon].representation] isEqualToString:[[apps defaultEntryIcon].representation]], @"plugin and app entries use distinct artwork");
         Check([apps setFavorite:YES forKey:@"gamma"] && [apps setCustomName:@"应用甲" forKey:@"gamma"], @"write app fields");
         Check([apps saveEntryName:@"应用集" iconData:pngSmall updateIcon:YES hidden:YES], @"app appearance");
         JBOStore *again=[[JBOStore alloc] initWithApplications:YES];
