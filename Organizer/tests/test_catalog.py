@@ -29,6 +29,9 @@ app=core[core.index('@protocol JBOInstalledApp'):core.index('@interface JBOCatal
 control=re.search(r'BOOL JBOIsControlsSpecifier\(.*?\n}',core,re.S).group()
 fixture=(R/'tests/catalog_fixture.m').read_text()
 harness=fixture.replace('/* PRODUCTION_APP */',app).replace('/* PRODUCTION_CONTROLS */',control).replace('/* PRODUCTION_CATALOG */',production)
+# macOS Foundation loads a real LSApplicationProxy. Namespace the fixture AND
+# the production class-name lookup together; no algorithm/body is changed.
+harness=harness.replace('LSApplicationProxy','JBOFixtureApplicationProxy')
 C('/* PRODUCTION_' not in harness,'all production slots filled')
 with tempfile.TemporaryDirectory(prefix='jbo-catalog-') as td:
  f=pathlib.Path(td)/'catalog.m';f.write_text(harness);binary=pathlib.Path(td)/'catalog'
