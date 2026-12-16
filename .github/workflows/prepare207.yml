@@ -1,0 +1,43 @@
+name: Prepare reviewed Organizer 2.0.7
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: tmp/organizer-207-coldstart
+      - name: Apply exact hash-checked source patch
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import base64,zlib,hashlib,subprocess
+          root=Path.cwd()
+          text=''.join((root/f'.ci/organizer207/part{i:02}.b64').read_text().strip() for i in range(3))
+          # Reverse four verified transcription omissions; the original full
+          # patch hash below is mandatory. No general repair or hash bypass.
+          for old,new in [
+              ('ZlCaBkIuc8KXzn3gtBl036A','ZlCaBkIuc8KXzn3ggtBl036A'),
+              ('AO67gCWEDqA0QDSX58VyZh','AO67gCWEDqA0QDSXX58VyZh'),
+              ('2Or33yFMBm83tM5woU+cG4','2Or33yFMBm83tM5wooU+cG4'),
+              ('VYnWJr1oMlYwnQkj78S5Om','VYnWJr1oMlYwnQkjj78S5Om')]:
+              text=text.replace(old,new)
+          patch=zlib.decompress(base64.b64decode(text,validate=True))
+          assert hashlib.sha256(patch).hexdigest()=='6ce3b04624be42c9a70062c873238501bc6ba709579baa86ed64d681ca847928','source integrity'
+          subprocess.run(['git','apply','--check','-'],input=patch,check=True)
+          subprocess.run(['git','apply','-'],input=patch,check=True)
+          PY
+          python3 Organizer/tests/test_core.py
+          python3 Organizer/tests/test_controls.py --source-only
+          python3 Organizer/tests/test_catalog.py --source-only
+          git diff --check
+          git config user.name github-actions[bot]
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add Organizer
+          git commit -m 'Fix 2.0.7 self collection and asynchronous cold-start catalog refresh'
+          git push origin HEAD:tmp/organizer-207-coldstart
