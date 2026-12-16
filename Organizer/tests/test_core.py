@@ -137,6 +137,6 @@ for needle in ('initWithStore:host.jboStore', 'initWithItem:item store:host.jboS
 for needle in ('JBOApplicationID(s)', 'app.applicationType isEqual:@"User"', 'app.applicationIdentifier isEqual:key', 'Applications.plist', 'applicationCatalog] publishItems:apps'):
     check(needle in core,'application guards '+needle)
 control=(ROOT/'control').read_text()
-check('Version: 2.0.6\n' in control,'stable version newer than all test builds')
+check('Version: 2.0.7\n' in control,'stable version newer than all test builds')
 check('firmware (>= 15.0)' in control and 'firmware (<< 17.3.2)' in control,'package firmware bounds')
 print(json.dumps({'status':'PASS','checks':checks,'ordering_fuzz_cases':2000,'geometry_cases':layout['geometry_cases'],'placement_cases':placement['placement_cases'],'scope':'native portable C + source guardrails, NOT iOS runtime'},ensure_ascii=False,indent=2))

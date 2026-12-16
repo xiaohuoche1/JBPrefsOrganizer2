@@ -10,6 +10,7 @@
 #endif
 
 NSString *const JBOCatalogDidChangeNotification = @"JBOCatalogDidChangeNotification";
+NSString *const JBOCatalogNeedsRevalidationNotification = @"JBOCatalogNeedsRevalidationNotification";
 NSString *const JBOStoreDidChangeNotification = @"JBOStoreDidChangeNotification";
 
 NSString *JBOJBPath(NSString *path) {
@@ -271,6 +272,10 @@ static NSString *JBOApplicationID(PSSpecifier *spec) {
 @property(nonatomic, weak) PSListController *rootOwner;
 @property(nonatomic, copy) NSArray<JBOItem *> *catalogItems;
 @property(nonatomic) BOOL publishScheduled;
+@property(nonatomic) BOOL observationScheduled;
+@property(nonatomic, strong) NSHashTable<PSSpecifier *> *observedSpecifiers;
+@property(nonatomic, copy) NSArray<NSDictionary *> *registrationSnapshot;
+@property(nonatomic, readwrite) NSUInteger revision;
 @end
 
 static NSString *JBOBundleName(PSSpecifier *s) {
@@ -291,8 +296,8 @@ static BOOL JBOIsPreferenceBundlePath(NSString *path) {
     }
     return NO;
 }
-// Our native control entry must never be collected or concealed, even if
-// The native loader gives it the same origin tags as other inline registrations.
+// The native controls entry is collected with plugins when enabled, and is
+// restored in place when plugins/master are off. Identity is independent of PL.
 BOOL JBOIsControlsSpecifier(PSSpecifier *s) {
     if ([s.identifier isEqual:@"JBOOrganizerControls"]) return YES;
     NSString *detail=s.detailControllerClass ? NSStringFromClass(s.detailControllerClass) : JBOString([s propertyForKey:@"detail"]);
@@ -440,11 +445,48 @@ static NSArray<NSDictionary *> *JBORegistrations(void) {
     }
     return specifiers;
 }
+- (void)observeNativeSpecifier:(PSSpecifier *)specifier owner:(PSListController *)owner {
+    if (!NSThread.isMainThread || self.rootOwner!=owner || ![specifier isKindOfClass:PSSpecifier.class] || specifier.cellType!=PSLinkCell) return;
+    if (!self.observedSpecifiers) self.observedSpecifiers=[NSHashTable weakObjectsHashTable];
+    if ([self.observedSpecifiers containsObject:specifier]) return;
+    [self.observedSpecifiers addObject:specifier];
+    if (self.observationScheduled) return;
+    self.observationScheduled=YES;
+    __weak typeof(self) weakSelf=self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        JBOCatalog *catalog=weakSelf; if (!catalog) return;
+        catalog.observationScheduled=NO;
+        [NSNotificationCenter.defaultCenter postNotificationName:JBOCatalogNeedsRevalidationNotification object:catalog];
+    });
+}
 - (void)receiveRootSpecifiers:(NSArray *)specifiers owner:(PSListController *)owner {
     if (!NSThread.isMainThread || ![specifiers isKindOfClass:NSArray.class] || !owner) return;
     if (self.rootOwner==owner && [self.rootSnapshot isEqualToArray:specifiers]) return;
-    self.rootOwner=owner; self.rootSnapshot=[specifiers copy];
-    NSArray *registrations=JBORegistrations(); NSMutableSet *registered=[NSMutableSet set];
+    [self revalidateRootSpecifiers:specifiers owner:owner];
+}
+- (void)revalidateRootSpecifiers:(NSArray *)nativeSpecifiers owner:(PSListController *)owner {
+    if (!NSThread.isMainThread || ![nativeSpecifiers isKindOfClass:NSArray.class] || !owner) return;
+    BOOL changed=self.rootOwner!=owner || ![self.rootSnapshot isEqualToArray:nativeSpecifiers];
+    if (self.rootOwner!=owner) self.observedSpecifiers=[NSHashTable weakObjectsHashTable];
+    self.rootOwner=owner; self.rootSnapshot=[nativeSpecifiers copy];
+    if (changed || !self.registrationSnapshot) self.registrationSnapshot=JBORegistrations();
+    NSMutableArray *specifiers=[nativeSpecifiers mutableCopy];
+    NSMutableArray *late=[NSMutableArray array];
+    for (PSSpecifier *observed in self.observedSpecifiers.allObjects) {
+        if ([specifiers indexOfObjectIdenticalTo:observed]!=NSNotFound) continue;
+        // A secondary asynchronous source may own rows outside root.specifiers.
+        // Never retain stale rows: only the real owner's inverse mapping counts.
+        @try {
+            NSIndexPath *path=[owner indexPathForSpecifier:observed];
+            if (path.length==2 && [owner specifierAtIndexPath:path]==observed)
+                [late addObject:@{@"path":path,@"specifier":observed}];
+        } @catch (NSException *exception) { continue; }
+    }
+    [late sortUsingComparator:^NSComparisonResult(NSDictionary *a,NSDictionary *b) {
+        return [a[@"path"] compare:b[@"path"]];
+    }];
+    for (NSDictionary *row in late) [specifiers addObject:row[@"specifier"]];
+    NSArray *registrations=self.registrationSnapshot; NSMutableSet *registered=[NSMutableSet set];
     for (NSDictionary *r in registrations) if ([r[@"bundle"] length]) [registered addObject:r[@"bundle"]];
     NSMutableArray *newItems=[NSMutableArray array]; NSMutableSet *keys=[NSMutableSet set];
     NSMutableArray *apps=[NSMutableArray array]; NSMutableSet *appKeys=[NSMutableSet set];
@@ -452,7 +494,14 @@ static NSArray<NSDictionary *> *JBORegistrations(void) {
     for (id obj in specifiers) {
         if (![obj isKindOfClass:PSSpecifier.class]) continue;
         PSSpecifier *s=obj;
-        if (JBOIsControlsSpecifier(s)) { JBODecorateControlsSpecifier(s); continue; }
+        if (JBOIsControlsSpecifier(s)) {
+            JBODecorateControlsSpecifier(s);
+            JBOItem *controls=JBOMakeItem(s,@"controls:com.jiboteng.prefsorganizer");
+            if (controls && ![keys containsObject:controls.key]) {
+                controls.nativeOwner=owner; [keys addObject:controls.key]; [newItems addObject:controls];
+            }
+            continue;
+        }
         NSString *identity=objc_getAssociatedObject(s,JBOOriginIdentityKey);
         if (s.cellType!=PSLinkCell) continue;
         if (!identity && !JBOIsTweak(s,registered)) {
@@ -499,9 +548,10 @@ static NSArray<NSDictionary *> *JBORegistrations(void) {
     BOOL changed=newItems.count!=self.catalogItems.count;
     if (!changed) for (NSUInteger n=0;n<newItems.count;n++) {
         JBOItem *a=newItems[n],*b=self.catalogItems[n];
-        if (a.specifier!=b.specifier || a.nativeOwner!=b.nativeOwner || ![a.key isEqual:b.key]) { changed=YES; break; }
+        if (a.specifier!=b.specifier || a.nativeOwner!=b.nativeOwner || ![a.key isEqual:b.key] || ![a.originalName isEqual:b.originalName]) { changed=YES; break; }
     }
     self.catalogItems=newItems;
+    if (changed) self.revision++;
     if (changed && !self.publishScheduled) {
         self.publishScheduled=YES;
         dispatch_async(dispatch_get_main_queue(), ^{

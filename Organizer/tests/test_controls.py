@@ -22,10 +22,10 @@ for token in ('controls.effectivePluginsEnabled &&','controls.effectiveApplicati
 for name in ('heightForHeaderInSection:','viewForHeaderInSection:','heightForFooterInSection:','viewForFooterInSection:'):
     body=t.split(name,1)[1].split('\n}',1)[0]
     check('!JBOHasActiveCategories()' in body,'all-off native delegate '+name)
-check('if (JBOIsControlsSpecifier(s)) { JBODecorateControlsSpecifier(s); continue; }' in core,'control row excluded before capture')
+check('controls:com.jiboteng.prefsorganizer' in core and 'controls.nativeOwner=owner' in core,'control row collected with stable native owner')
 check('JBOOrganizerControls' in core and 'JBOSettingsController' in core,'stable self identification')
 ui=(ROOT/'Sources/JBOSettingsController.m').read_text()
-for token in ('dispatch_async(dispatch_get_main_queue()','toggle.on=[controls enabledForControl:kind]','toggle.enabled=kind==JBOControlMaster || controls.masterEnabled','cell.accessoryView=nil','[toggle setOn:[controls enabledForControl:','2.0.6'):
+for token in ('dispatch_async(dispatch_get_main_queue()','toggle.on=[controls enabledForControl:kind]','toggle.enabled=kind==JBOControlMaster || controls.masterEnabled','cell.accessoryView=nil','[toggle setOn:[controls enabledForControl:','2.0.7'):
     check(token in ui,'UI source '+token)
 registration=(ROOT/'layout/Library/PreferenceLoader/Preferences/JBOOrganizer.plist').read_text()
 check('JBOSettingsController' in registration and 'JBOOrganizerControls' in registration,'permanent control registration')

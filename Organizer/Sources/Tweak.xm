@@ -241,6 +241,8 @@ static UITableView *JBORootTable(PSListController *root) {
 @property(nonatomic) BOOL retryScheduled;
 @property(nonatomic) NSUInteger controlsRevision;
 @property(nonatomic) BOOL controlsReloadScheduled;
+@property(nonatomic) NSUInteger pluginsRevision;
+@property(nonatomic) NSUInteger applicationsRevision;
 @end
 @implementation JBOPlacementState
 @end
@@ -250,6 +252,8 @@ static JBOPlacementState *JBOState(id owner) {
     if (!state) {
         state=[JBOPlacementState new]; state.confirmedSection=-1;
         state.controlsRevision=JBOControls.sharedControls.revision;
+        state.pluginsRevision=JBOCatalog.sharedCatalog.revision;
+        state.applicationsRevision=JBOCatalog.applicationCatalog.revision;
         objc_setAssociatedObject(owner,&JBOPlacementKey,state,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     return state;
@@ -366,21 +370,34 @@ static void JBOQueueFit(PSListController *root, UITableView *table, JBOPlacement
         }
     });
 }
-// Coalesce switch changes outside delegate/layout stacks. Keep every native
-// specifier and use one full reload so cells formerly hidden are restored too.
+// Coalesce control/catalog changes outside delegate/layout stacks. Full reload
+// restores both zero-height cells and UIKit's cached native row heights.
+static BOOL JBOCatalogReloadNeeded(JBOPlacementState *state) {
+    return state.controlsRevision!=JBOControls.sharedControls.revision ||
+        state.pluginsRevision!=JBOCatalog.sharedCatalog.revision ||
+        state.applicationsRevision!=JBOCatalog.applicationCatalog.revision;
+}
+static BOOL JBOCatalogRootVisible(PSListController *root) {
+    return root.isViewLoaded && root.view.window &&
+        (!root.navigationController || root.navigationController.topViewController==root);
+}
 static void JBOInstallEntryFooter(PSListController *, BOOL);
 static void JBOQueueControlsReload(PSListController *root,UITableView *table,JBOPlacementState *state) {
     if (state.controlsReloadScheduled) return;
     state.controlsReloadScheduled=YES;
     __weak PSListController *owner=root;
     __weak UITableView *list=table;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,20*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,100*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
         state.controlsReloadScheduled=NO;
         PSListController *host=owner; UITableView *t=list;
-        if (!host || !t || !host.isViewLoaded || JBORootTable(host)!=t) return;
-        if (state.controlsRevision==JBOControls.sharedControls.revision) return;
-        if (state.updating || t.hasUncommittedUpdates || t.isTracking || t.isDragging || t.isDecelerating) return;
+        if (!host || !t || !JBOCatalogRootVisible(host) || JBORootTable(host)!=t) return;
+        if (!JBOCatalogReloadNeeded(state)) return;
+        if (state.updating || t.hasUncommittedUpdates || t.isTracking || t.isDragging || t.isDecelerating) {
+            JBOQueueControlsReload(host,t,state); return;
+        }
         state.controlsRevision=JBOControls.sharedControls.revision;
+        state.pluginsRevision=JBOCatalog.sharedCatalog.revision;
+        state.applicationsRevision=JBOCatalog.applicationCatalog.revision;
         JBOSetContact(state.card,NO);
         [state.card removeFromSuperview];
         if ([t.tableHeaderView isKindOfClass:JBOSectionFooter.class])
@@ -399,7 +416,7 @@ static void JBOInstallEntryFooter(PSListController *root, BOOL returning) {
     JBOPlacementState *state=JBOState(root);
     if (state.updating || !state.snapshot) return;
     UITableView *table=JBORootTable(root); if (!table || table.bounds.size.width<1) return;
-    if (state.controlsRevision!=JBOControls.sharedControls.revision) {
+    if (JBOCatalogReloadNeeded(state)) {
         JBOQueueControlsReload(root,table,state); return;
     }
     if (!JBOHasActiveCategories()) {
@@ -441,6 +458,8 @@ static void JBOInstallEntryFooter(PSListController *root, BOOL returning) {
     } @finally { state.updating=NO; }
 }
 
+#import "JBOCatalogUI.h"
+
 static BOOL JBOConcealsRootRow(PSListController *root, NSIndexPath *path) {
     if (!path) return NO;
     PSSpecifier *spec=[root specifierAtIndexPath:path];
@@ -466,6 +485,12 @@ static BOOL JBOConcealsRootRow(PSListController *root, NSIndexPath *path) {
 
 %group JBOSettingsRoot
 %hook PSUIPrefsListController
+- (PSSpecifier *)specifierAtIndexPath:(NSIndexPath *)path {
+    PSSpecifier *specifier=%orig;
+    // Observation is weak and asynchronous, never classify or reload here.
+    [[JBOCatalog sharedCatalog] observeNativeSpecifier:specifier owner:(PSListController *)self];
+    return specifier;
+}
 - (NSMutableArray *)specifiers {
     NSMutableArray *specs=%orig;
     // No removal, insertion, sorting, setter or reload of the root specifiers here.
@@ -540,11 +565,20 @@ static BOOL JBOConcealsRootRow(PSListController *root, NSIndexPath *path) {
     footer.frame=CGRectMake(0,0,width,footer.nativeHeight+[card desiredHeightForWidth:width]);
     return footer;
 }
-- (void)viewWillAppear:(BOOL)animated { %orig; JBOInstallEntryFooter((PSListController *)self,YES); }
+- (void)viewWillAppear:(BOOL)animated {
+    %orig;
+    (void)JBOGetCatalogMonitor((PSListController *)self);
+    JBOInstallEntryFooter((PSListController *)self,YES);
+}
 - (void)viewDidAppear:(BOOL)animated {
     %orig;
     [[JBOCatalog sharedCatalog] receiveRootSpecifiers:[(PSListController *)self specifiers] owner:(PSListController *)self];
+    [JBOGetCatalogMonitor((PSListController *)self) start];
     JBOInstallEntryFooter((PSListController *)self,NO);
+}
+- (void)viewWillDisappear:(BOOL)animated {
+    [JBOGetCatalogMonitor((PSListController *)self) stop];
+    %orig;
 }
 - (void)viewDidLayoutSubviews { %orig; JBOInstallEntryFooter((PSListController *)self,NO); }
 // PreferenceLoader's inline mode overwrites the declared detail class. Route

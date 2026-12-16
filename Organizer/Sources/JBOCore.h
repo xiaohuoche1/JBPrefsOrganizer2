@@ -5,6 +5,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 FOUNDATION_EXPORT NSString *const JBOCatalogDidChangeNotification;
+FOUNDATION_EXPORT NSString *const JBOCatalogNeedsRevalidationNotification;
 FOUNDATION_EXPORT NSString *const JBOStoreDidChangeNotification;
 FOUNDATION_EXPORT NSString *JBOJBPath(NSString *absolutePath);
 FOUNDATION_EXPORT BOOL JBOIsControlsSpecifier(PSSpecifier *specifier);
@@ -25,6 +26,11 @@ FOUNDATION_EXPORT BOOL JBOIsControlsSpecifier(PSSpecifier *specifier);
 - (NSArray *)captureNativeSpecifiers:(NSArray *)specifiers entry:(NSDictionary *)entry
                          sourcePath:(NSString *)source title:(NSString *)title owner:(PSListController *)owner;
 - (void)receiveRootSpecifiers:(NSArray *)specifiers owner:(PSListController *)owner;
+// Force identity revalidation even when native array/object identities did not change.
+- (void)revalidateRootSpecifiers:(NSArray *)specifiers owner:(PSListController *)owner;
+// Delegate-safe observation only; classification and reload happen asynchronously.
+- (void)observeNativeSpecifier:(PSSpecifier *)specifier owner:(PSListController *)owner;
+@property(nonatomic, readonly) NSUInteger revision;
 - (BOOL)isConcealedSpecifier:(PSSpecifier *)specifier;
 - (void)refresh;
 @end
