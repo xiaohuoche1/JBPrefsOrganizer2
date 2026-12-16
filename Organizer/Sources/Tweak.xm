@@ -217,7 +217,7 @@ static UITableView *JBORootTable(PSListController *root) {
 @property(nonatomic,strong) PSSpecifier *anchor;
 @property(nonatomic) int anchorRank;
 @property(nonatomic) NSUInteger revision;
-@property(nonatomic) BOOL confirmed;
+@property(nonatomic) NSInteger confirmedSection;
 @property(nonatomic) BOOL dirty;
 @property(nonatomic) BOOL attempted;
 @property(nonatomic) NSUInteger retries;
@@ -229,7 +229,7 @@ static char JBOPlacementKey;
 static JBOPlacementState *JBOState(id owner) {
     JBOPlacementState *state=objc_getAssociatedObject(owner,&JBOPlacementKey);
     if (!state) {
-        state=[JBOPlacementState new];
+        state=[JBOPlacementState new]; state.confirmedSection=-1;
         objc_setAssociatedObject(owner,&JBOPlacementKey,state,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     return state;
@@ -258,7 +258,7 @@ static void JBORecordPlacement(id owner,NSArray *specs) {
     }
     changed=changed || state.anchor!=winner || state.anchorRank!=best;
     if (!changed) return;
-    state.snapshot=[specs copy]; state.revision++; state.retries=0; state.confirmed=NO;
+    state.snapshot=[specs copy]; state.revision++; state.retries=0; state.confirmedSection=-1;
     state.anchor=winner; state.anchorRank=best; state.sample=nil;
     if (!had) {
         state.section=best ? hint : JBOPlacementSection(p,0);

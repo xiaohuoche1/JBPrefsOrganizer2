@@ -74,9 +74,11 @@ static UITableViewCell *JBOReconcile(PSListController *root,UITableView *t,JBOPl
     if (state.revision!=revision || t.hasUncommittedUpdates) {
         JBOSetContact(card,NO); JBORetryFit(root,t,state); return nil;
     }
-    if (visibleRank<mappedRank && visible!=mapped) visible=-1;
-    NSInteger target=JBOStableSection(state.section,mapped,mappedRank,visible,visibleRank,state.confirmed);
-    if (visible>=0 && visibleRank>=mappedRank) state.confirmed=YES;
+    if (visibleRank<mappedRank) visible=-1;
+    // Remember the verified destination, not a flag protecting the old mount.
+    // Dragging may defer the commit below; the target survives going offscreen.
+    state.confirmedSection=JBOConfirmSection(state.confirmedSection,visible,visibleRank,mappedRank);
+    NSInteger target=JBOStableSection(state.section,mapped,mappedRank,visible,visibleRank,state.confirmedSection);
     BOOL network=state.joined || visibleRank>=JBOWireless;
     if (!network) target=state.section;
     BOOL move=state.section!=target || state.joined!=network;
