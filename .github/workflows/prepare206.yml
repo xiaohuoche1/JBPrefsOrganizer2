@@ -1,0 +1,38 @@
+name: Prepare reviewed Organizer 2.0.6
+on:
+  push:
+    branches: [tmp/organizer-206-controls]
+    paths: [.github/workflows/prepare206.yml]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: prepare-organizer-206
+  cancel-in-progress: false
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: tmp/organizer-206-controls
+      - name: Read verified payload and apply source
+        run: |
+          set -euo pipefail
+          python3 -m pip install --disable-pip-version-check pillow
+          python3 .github/scripts/prepare206.py
+          cd Organizer
+          python3 tests/test_controls.py --source-only
+          python3 tests/test_core.py
+          python3 tests/test_entry_store.py --source-only
+          cc -std=c11 -Wall -Wextra -Werror -ISources tests/test_anchor.c -lm -o /tmp/anchor206
+          /tmp/anchor206
+      - name: Commit reviewed 2.0.6 tree
+        run: |
+          set -euo pipefail
+          git config user.name github-actions[bot]
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add Organizer .github/workflows/organizer-v2.yml
+          git commit -m 'Add 2.0.6 independent master and category switches with supplied artwork'
+          git push origin HEAD:tmp/organizer-206-controls
