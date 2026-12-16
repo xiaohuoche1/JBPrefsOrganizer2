@@ -19,14 +19,15 @@ static int JBOSpecRank(PSSpecifier *spec) {
 }
 static void JBOQueueFit(PSListController *,UITableView *,JBOPlacementState *);
 static void JBOSetContact(JBOHeader *card,BOOL flush) {
-    JBOEntryRow *row=card.apps;
-    if (!row || row.flush==flush) return;
-    row.flush=flush;
-    if (!flush) {
-        row.joinFill.hidden=YES; row.rightFill.hidden=YES; row.divider.hidden=YES;
-        row.button.layer.maskedCorners=kCALayerMinXMaxYCorner|kCALayerMaxXMaxYCorner;
+    for (JBOEntryRow *row in @[card.plugins ?: (id)NSNull.null,card.apps ?: (id)NSNull.null]) {
+        if (![row isKindOfClass:JBOEntryRow.class]) continue;
+        BOOL last=(row==card.apps && !card.apps.hidden) || (row==card.plugins && card.apps.hidden);
+        BOOL value=last && !row.hidden && flush;
+        if (row.flush==value) continue;
+        row.flush=value;
+        if (!row.flush) { row.joinFill.hidden=YES; row.rightFill.hidden=YES; }
+        [row setNeedsLayout];
     }
-    [row setNeedsLayout];
 }
 static void JBORetryFit(PSListController *root,UITableView *table,JBOPlacementState *state) {
     if (state.retryScheduled || state.retries>=5) return;
@@ -40,7 +41,7 @@ static void JBORetryFit(PSListController *root,UITableView *table,JBOPlacementSt
 }
 static UITableViewCell *JBOReconcile(PSListController *root,UITableView *t,JBOPlacementState *state) {
     JBOHeader *card=state.card;
-    if (!card || !t.window || !state.snapshot || !root.isViewLoaded || JBORootTable(root)!=t) return nil;
+    if (!JBOHasActiveCategories() || !card || !t.window || !state.snapshot || !root.isViewLoaded || JBORootTable(root)!=t) return nil;
     if (state.updating || t.hasUncommittedUpdates || t.isEditing) {
         JBOSetContact(card,NO); JBORetryFit(root,t,state); return nil;
     }

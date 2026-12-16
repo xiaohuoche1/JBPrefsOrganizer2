@@ -4,6 +4,13 @@
 #import "JBOLayout.h"
 #import "JBOPlacement.h"
 #import "JBOAnchor.h"
+#import "JBOControls.h"
+#import "JBOSettingsController.h"
+
+static BOOL JBOHasActiveCategories(void) {
+    JBOControls *controls=JBOControls.sharedControls;
+    return controls.effectivePluginsEnabled || controls.effectiveApplicationsEnabled;
+}
 
 // Network header, with the account footer retained as fallback. No new rows.
 @interface JBOEntryRow : UIView
@@ -20,6 +27,8 @@
 @property(nonatomic, strong) UIView *rightFill;
 @property(nonatomic) BOOL joined;
 @property(nonatomic) BOOL applications;
+@property(nonatomic) BOOL firstRow;
+@property(nonatomic) BOOL lastRow;
 @property(nonatomic) BOOL flush;
 - (instancetype)initWithTarget:(id)target applications:(BOOL)apps;
 - (CGFloat)desiredHeightForWidth:(CGFloat)width;
@@ -118,8 +127,8 @@
 - (void)layoutSubviews {
     [super layoutSubviews]; CGFloat w=self.bounds.size.width;
     JBOEntryLayout layout=[self entryLayoutForWidth:w];
-    self.button.layer.maskedCorners=!self.applications ? (kCALayerMinXMinYCorner|kCALayerMaxXMinYCorner) :
-        (self.joined && self.flush ? 0 : (kCALayerMinXMaxYCorner|kCALayerMaxXMaxYCorner));
+    self.button.layer.maskedCorners=(self.firstRow ? (kCALayerMinXMinYCorner|kCALayerMaxXMinYCorner) : 0) |
+        (self.lastRow && !(self.joined && self.flush) ? (kCALayerMinXMaxYCorner|kCALayerMaxXMaxYCorner) : 0);
     self.button.frame=CGRectMake(layout.x,0,layout.width,layout.height);
     self.iconView.frame=CGRectMake(layout.iconX,layout.iconY,JBOIconSide,JBOIconSide);
     self.titleLabel.frame=CGRectMake(layout.textX,layout.textY,layout.textWidth,layout.titleHeight);
@@ -130,8 +139,8 @@
     CGFloat margin=self.joined && self.fit.row>0 ? self.fit.pad : 20;
     self.accessoryRow.directionalLayoutMargins=NSDirectionalEdgeInsetsMake(0,margin,0,margin);
     self.divider.backgroundColor=self.sourceTable.separatorColor ?: UIColor.separatorColor;
-    self.divider.hidden=self.applications && !(self.joined && self.flush);
-    self.joinFill.hidden=!self.applications || !self.joined || !self.flush;
+    self.divider.hidden=self.lastRow && !(self.joined && self.flush);
+    self.joinFill.hidden=!self.lastRow || !self.joined || !self.flush;
     self.divider.frame=CGRectMake(rtl ? 0 : lead,layout.height-pixel,MAX(0,layout.width-lead),pixel);
     // Back the two rounded shoulders, never cover an icon or intercept a tap.
     self.rightFill.hidden=self.joinFill.hidden;
@@ -161,6 +170,11 @@
 - (void)refreshFonts { [self.plugins refreshFonts]; [self.apps refreshFonts]; }
 - (void)refreshAppearance { [self.plugins refreshAppearance]; [self.apps refreshAppearance]; }
 - (void)syncRows {
+    JBOControls *controls=JBOControls.sharedControls;
+    self.plugins.hidden=!controls.effectivePluginsEnabled;
+    self.apps.hidden=!controls.effectiveApplicationsEnabled;
+    self.plugins.firstRow=YES; self.plugins.lastRow=self.apps.hidden;
+    self.apps.firstRow=self.plugins.hidden; self.apps.lastRow=YES;
     self.plugins.fit=self.apps.fit=self.fit;
     self.plugins.sourceTable=self.apps.sourceTable=self.sourceTable;
     self.plugins.tableWidth=self.apps.tableWidth=self.tableWidth;
@@ -169,14 +183,17 @@
 }
 - (CGFloat)desiredHeightForWidth:(CGFloat)width {
     [self syncRows];
-    return [self.plugins desiredHeightForWidth:width]+[self.apps desiredHeightForWidth:width]+(self.joined ? 0 : 20);
+    CGFloat plugins=self.plugins.hidden ? 0 : [self.plugins desiredHeightForWidth:width];
+    CGFloat apps=self.apps.hidden ? 0 : [self.apps desiredHeightForWidth:width];
+    if (self.plugins.hidden && self.apps.hidden) return 0;
+    return plugins+apps+(self.joined ? 0 : 20);
 }
 - (void)layoutSubviews {
     [super layoutSubviews]; [self syncRows];
     CGFloat w=self.bounds.size.width, y=self.joined ? 0 : 12;
-    CGFloat first=[self.plugins desiredHeightForWidth:w];
+    CGFloat first=self.plugins.hidden ? 0 : [self.plugins desiredHeightForWidth:w];
     self.plugins.frame=CGRectMake(0,y,w,first);
-    self.apps.frame=CGRectMake(0,y+first,w,[self.apps desiredHeightForWidth:w]);
+    self.apps.frame=CGRectMake(0,y+first,w,self.apps.hidden ? 0 : [self.apps desiredHeightForWidth:w]);
     [self.plugins setNeedsLayout]; [self.apps setNeedsLayout];
 }
 @end
@@ -222,6 +239,8 @@ static UITableView *JBORootTable(PSListController *root) {
 @property(nonatomic) BOOL attempted;
 @property(nonatomic) NSUInteger retries;
 @property(nonatomic) BOOL retryScheduled;
+@property(nonatomic) NSUInteger controlsRevision;
+@property(nonatomic) BOOL controlsReloadScheduled;
 @end
 @implementation JBOPlacementState
 @end
@@ -230,6 +249,7 @@ static JBOPlacementState *JBOState(id owner) {
     JBOPlacementState *state=objc_getAssociatedObject(owner,&JBOPlacementKey);
     if (!state) {
         state=[JBOPlacementState new]; state.confirmedSection=-1;
+        state.controlsRevision=JBOControls.sharedControls.revision;
         objc_setAssociatedObject(owner,&JBOPlacementKey,state,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     return state;
@@ -293,14 +313,14 @@ static JBOHeader *JBOEntryCardForTable(UITableView *table,id target,JBOPlacement
 // No row lookups in sizing or layout callbacks. Sample only after UIKit has
 // laid out the actual network cell, then adjust the cached header once on change.
 static void JBOQueueFit(PSListController *root, UITableView *table, JBOPlacementState *state) {
-    if (!state.snapshot || state.pending) return;
+    if (!JBOHasActiveCategories() || !state.snapshot || state.pending) return;
     state.pending=YES;
     __weak PSListController *owner=root;
     __weak UITableView *list=table;
     dispatch_async(dispatch_get_main_queue(), ^{
         state.pending=NO;
         UITableView *t=list; PSListController *host=owner;
-        if (!host || !t) return;
+        if (!host || !t || !JBOHasActiveCategories()) return;
         UITableViewCell *cell=JBOReconcile(host,t,state); JBOHeader *card=state.card;
         if (!cell || !state.joined || !card) return;
         CGFloat w=t.bounds.size.width;
@@ -346,12 +366,49 @@ static void JBOQueueFit(PSListController *root, UITableView *table, JBOPlacement
         }
     });
 }
+// Coalesce switch changes outside delegate/layout stacks. Keep every native
+// specifier and use one full reload so cells formerly hidden are restored too.
+static void JBOInstallEntryFooter(PSListController *, BOOL);
+static void JBOQueueControlsReload(PSListController *root,UITableView *table,JBOPlacementState *state) {
+    if (state.controlsReloadScheduled) return;
+    state.controlsReloadScheduled=YES;
+    __weak PSListController *owner=root;
+    __weak UITableView *list=table;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,20*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
+        state.controlsReloadScheduled=NO;
+        PSListController *host=owner; UITableView *t=list;
+        if (!host || !t || !host.isViewLoaded || JBORootTable(host)!=t) return;
+        if (state.controlsRevision==JBOControls.sharedControls.revision) return;
+        if (state.updating || t.hasUncommittedUpdates || t.isTracking || t.isDragging || t.isDecelerating) return;
+        state.controlsRevision=JBOControls.sharedControls.revision;
+        JBOSetContact(state.card,NO);
+        [state.card removeFromSuperview];
+        if ([t.tableHeaderView isKindOfClass:JBOSectionFooter.class])
+            t.tableHeaderView=((JBOSectionFooter *)t.tableHeaderView).nativeFooter;
+        state.lastHeight=0; state.nativeHeight=0;
+        state.dirty=JBOHasActiveCategories(); state.attempted=NO; state.retries=0;
+        state.updating=YES;
+        @try { [UIView performWithoutAnimation:^{ [t reloadData]; }]; }
+        @finally { state.updating=NO; }
+        JBOInstallEntryFooter(host,YES);
+    });
+}
 // Refresh only outside table delegates.
 static void JBOInstallEntryFooter(PSListController *root, BOOL returning) {
     if (!NSThread.isMainThread || !root.isViewLoaded) return;
     JBOPlacementState *state=JBOState(root);
     if (state.updating || !state.snapshot) return;
     UITableView *table=JBORootTable(root); if (!table || table.bounds.size.width<1) return;
+    if (state.controlsRevision!=JBOControls.sharedControls.revision) {
+        JBOQueueControlsReload(root,table,state); return;
+    }
+    if (!JBOHasActiveCategories()) {
+        JBOSetContact(state.card,NO); state.card.hidden=YES;
+        if ([table.tableHeaderView isKindOfClass:JBOSectionFooter.class])
+            table.tableHeaderView=((JBOSectionFooter *)table.tableHeaderView).nativeFooter;
+        return;
+    }
+    state.card.hidden=NO;
     state.updating=YES;
     @try {
         UIView *top=table.tableHeaderView;
@@ -387,7 +444,9 @@ static void JBOInstallEntryFooter(PSListController *root, BOOL returning) {
 static BOOL JBOConcealsRootRow(PSListController *root, NSIndexPath *path) {
     if (!path) return NO;
     PSSpecifier *spec=[root specifierAtIndexPath:path];
-    return [[JBOCatalog sharedCatalog] isConcealedSpecifier:spec] || [[JBOCatalog applicationCatalog] isConcealedSpecifier:spec];
+    JBOControls *controls=JBOControls.sharedControls;
+    return (controls.effectivePluginsEnabled && [[JBOCatalog sharedCatalog] isConcealedSpecifier:spec]) ||
+        (controls.effectiveApplicationsEnabled && [[JBOCatalog applicationCatalog] isConcealedSpecifier:spec]);
 }
 // Never query UITableView row counts or section geometry from layout delegates.
 // Use the recorded section; never search native rows inside a sizing delegate.
@@ -436,7 +495,7 @@ static BOOL JBOConcealsRootRow(PSListController *root, NSIndexPath *path) {
 - (CGFloat)tableView:(UITableView *)table heightForHeaderInSection:(NSInteger)section {
     CGFloat original=(&%orig) ? %orig : UITableViewAutomaticDimension;
     JBOPlacementState *state=JBOState(self);
-    if (!state.joined || !state.snapshot || section!=state.section) return original;
+    if (!state.joined || !state.snapshot || !JBOHasActiveCategories() || section!=state.section) return original;
     state.nativeHeight=isfinite(original) && original>0 ? original : 17.5;
     JBOHeader *card=JBOEntryCardForTable(table,self,state);
     state.lastHeight=[card desiredHeightForWidth:table.bounds.size.width];
@@ -445,7 +504,7 @@ static BOOL JBOConcealsRootRow(PSListController *root, NSIndexPath *path) {
 - (UIView *)tableView:(UITableView *)table viewForHeaderInSection:(NSInteger)section {
     UIView *native=(&%orig) ? %orig : nil;
     JBOPlacementState *state=JBOState(self);
-    if (!state.joined || !state.snapshot || section!=state.section) return native;
+    if (!state.joined || !state.snapshot || !JBOHasActiveCategories() || section!=state.section) return native;
     JBOHeader *card=JBOEntryCardForTable(table,self,state);
     JBOSetContact(card,NO);
     JBOSectionFooter *footer=[JBOSectionFooter new];
@@ -460,7 +519,7 @@ static BOOL JBOConcealsRootRow(PSListController *root, NSIndexPath *path) {
 - (CGFloat)tableView:(UITableView *)table heightForFooterInSection:(NSInteger)section {
     CGFloat original=(&%orig) ? %orig : UITableViewAutomaticDimension;
     JBOPlacementState *state=JBOState(self);
-    if (state.joined || !state.snapshot || section!=state.section) return original;
+    if (state.joined || !state.snapshot || !JBOHasActiveCategories() || section!=state.section) return original;
     state.nativeHeight=isfinite(original) && original>0 ? original : 0;
     JBOHeader *card=JBOEntryCardForTable(table,self,state);
     state.lastHeight=[card desiredHeightForWidth:table.bounds.size.width];
@@ -469,7 +528,7 @@ static BOOL JBOConcealsRootRow(PSListController *root, NSIndexPath *path) {
 - (UIView *)tableView:(UITableView *)table viewForFooterInSection:(NSInteger)section {
     UIView *native=(&%orig) ? %orig : nil;
     JBOPlacementState *state=JBOState(self);
-    if (state.joined || !state.snapshot || section!=state.section) return native;
+    if (state.joined || !state.snapshot || !JBOHasActiveCategories() || section!=state.section) return native;
     JBOHeader *card=JBOEntryCardForTable(table,self,state);
     JBOSetContact(card,NO);
     JBOSectionFooter *footer=[JBOSectionFooter new];
@@ -488,8 +547,22 @@ static BOOL JBOConcealsRootRow(PSListController *root, NSIndexPath *path) {
     JBOInstallEntryFooter((PSListController *)self,NO);
 }
 - (void)viewDidLayoutSubviews { %orig; JBOInstallEntryFooter((PSListController *)self,NO); }
+// PreferenceLoader's inline mode overwrites the declared detail class. Route
+// only our permanent native row explicitly; leave all other native taps alone.
+- (void)tableView:(UITableView *)table didSelectRowAtIndexPath:(NSIndexPath *)path {
+    PSListController *root=(PSListController *)self;
+    PSSpecifier *specifier=[root specifierAtIndexPath:path];
+    if (JBOIsControlsSpecifier(specifier)) {
+        [table deselectRowAtIndexPath:path animated:YES];
+        JBOSettingsController *controller=[JBOSettingsController new];
+        controller.parentController=root; controller.rootController=root.rootController;
+        [root showController:controller]; return;
+    }
+    %orig;
+}
 %new
 - (void)jboOpenOrganizer {
+    if (!JBOControls.sharedControls.effectivePluginsEnabled) return;
     PSListController *root=(PSListController *)self;
     [[JBOCatalog sharedCatalog] receiveRootSpecifiers:[root specifiers] owner:root];
     JBOListController *controller=[JBOListController new];
@@ -498,6 +571,7 @@ static BOOL JBOConcealsRootRow(PSListController *root, NSIndexPath *path) {
 }
 %new
 - (void)jboOpenApplications {
+    if (!JBOControls.sharedControls.effectiveApplicationsEnabled) return;
     PSListController *root=(PSListController *)self;
     [[JBOCatalog sharedCatalog] receiveRootSpecifiers:[root specifiers] owner:root];
     JBOListController *controller=[JBOListController new];

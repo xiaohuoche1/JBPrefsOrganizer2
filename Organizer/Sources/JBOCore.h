@@ -7,6 +7,7 @@ NS_ASSUME_NONNULL_BEGIN
 FOUNDATION_EXPORT NSString *const JBOCatalogDidChangeNotification;
 FOUNDATION_EXPORT NSString *const JBOStoreDidChangeNotification;
 FOUNDATION_EXPORT NSString *JBOJBPath(NSString *absolutePath);
+FOUNDATION_EXPORT BOOL JBOIsControlsSpecifier(PSSpecifier *specifier);
 
 @interface JBOItem : NSObject
 @property(nonatomic, copy) NSString *key;

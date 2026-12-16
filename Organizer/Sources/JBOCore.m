@@ -291,6 +291,19 @@ static BOOL JBOIsPreferenceBundlePath(NSString *path) {
     }
     return NO;
 }
+// Our native control entry must never be collected or concealed, even if
+// The native loader gives it the same origin tags as other inline registrations.
+BOOL JBOIsControlsSpecifier(PSSpecifier *s) {
+    if ([s.identifier isEqual:@"JBOOrganizerControls"]) return YES;
+    NSString *detail=s.detailControllerClass ? NSStringFromClass(s.detailControllerClass) : JBOString([s propertyForKey:@"detail"]);
+    if ([detail isEqual:@"JBOSettingsController"]) return YES;
+    return [JBOString([s propertyForKey:@"pl_alt_plist_name"]).lastPathComponent.stringByDeletingPathExtension isEqual:@"JBOOrganizer"];
+}
+static void JBODecorateControlsSpecifier(PSSpecifier *s) {
+    if (!JBOIsControlsSpecifier(s)) return;
+    UIImage *icon=[UIImage imageWithContentsOfFile:JBOJBPath(@"/Library/Application Support/JBOOrganizer/icon@3x.png")];
+    if (icon) [s setProperty:icon forKey:@"iconImage"];
+}
 static BOOL JBOIsTweak(PSSpecifier *s, NSSet *registeredBundles) {
     if (![s isKindOfClass:PSSpecifier.class] || s.cellType!=PSLinkCell) return NO;
     NSString *bundle=JBOBundleName(s);
@@ -409,6 +422,7 @@ static NSArray<NSDictionary *> *JBORegistrations(void) {
 - (NSArray<JBOItem *> *)items { return self.catalogItems ?: @[]; }
 - (NSArray *)captureNativeSpecifiers:(NSArray *)specifiers entry:(NSDictionary *)entry
                          sourcePath:(NSString *)source title:(NSString *)title owner:(PSListController *)owner {
+    for (PSSpecifier *s in specifiers) if ([s isKindOfClass:PSSpecifier.class]) JBODecorateControlsSpecifier(s);
     // The real root remains owner and keeps EVERY native object, target and controller.
     NSString *rel=JBORegistrationRelative(source,title);
     NSString *bundle=JBOString(entry[@"bundle"]);
@@ -438,6 +452,7 @@ static NSArray<NSDictionary *> *JBORegistrations(void) {
     for (id obj in specifiers) {
         if (![obj isKindOfClass:PSSpecifier.class]) continue;
         PSSpecifier *s=obj;
+        if (JBOIsControlsSpecifier(s)) { JBODecorateControlsSpecifier(s); continue; }
         NSString *identity=objc_getAssociatedObject(s,JBOOriginIdentityKey);
         if (s.cellType!=PSLinkCell) continue;
         if (!identity && !JBOIsTweak(s,registered)) {

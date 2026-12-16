@@ -130,13 +130,13 @@ for needle in ('JBOEntryPNGByteLimit', 'JBOEntryCopyBoundedImageFile', 'generati
 check('self.jboCancelButton.enabled = !self.jboPicking && !self.jboSaving && !self.jboDismissing' in entry,'cloud import leaves Cancel usable')
 check('self.jboBusy = NO; [self jboInvalidateImport]' in entry,'cancel cloud import invalidates asynchronous completion')
 check('CGImageSourceGetStatusAtIndex(src,0)==kCGImageStatusComplete' in core,'reject metadata-only corrupt encoded pixels')
-for needle in ('self.apps.frame=CGRectMake(0,y+first', 'self.divider.hidden=self.applications && !(self.joined && self.flush)', 'controller.applications=YES', 'applicationCatalog] isConcealedSpecifier:spec', 'self.plugins desiredHeightForWidth:width]+[self.apps desiredHeightForWidth:width]'):
+for needle in ('self.apps.frame=CGRectMake(0,y+first', 'self.divider.hidden=self.lastRow && !(self.joined && self.flush)', 'controller.applications=YES', 'applicationCatalog] isConcealedSpecifier:spec', 'CGFloat plugins=self.plugins.hidden ? 0', 'CGFloat apps=self.apps.hidden ? 0'):
     check(needle in tweak,'two joined rows '+needle)
 for needle in ('initWithStore:host.jboStore', 'initWithItem:item store:host.jboStore', 'JBOStoreDidChangeNotification object:self.jboStore', 'JBOCatalogDidChangeNotification object:self.jboCatalog'):
     check(needle in ui,'editor and notification isolation '+needle)
 for needle in ('JBOApplicationID(s)', 'app.applicationType isEqual:@"User"', 'app.applicationIdentifier isEqual:key', 'Applications.plist', 'applicationCatalog] publishItems:apps'):
     check(needle in core,'application guards '+needle)
 control=(ROOT/'control').read_text()
-check('Version: 2.0.5\n' in control,'stable version newer than all test builds')
+check('Version: 2.0.6\n' in control,'stable version newer than all test builds')
 check('firmware (>= 15.0)' in control and 'firmware (<< 17.3.2)' in control,'package firmware bounds')
 print(json.dumps({'status':'PASS','checks':checks,'ordering_fuzz_cases':2000,'geometry_cases':layout['geometry_cases'],'placement_cases':placement['placement_cases'],'scope':'native portable C + source guardrails, NOT iOS runtime'},ensure_ascii=False,indent=2))

@@ -2,6 +2,7 @@
 #import "JBOItemEditor.h"
 #import "JBOEntryEditor.h"
 #import "JBOCore.h"
+#import "JBOSettingsController.h"
 #import <Preferences/PSSpecifier.h>
 #import <math.h>
 
@@ -126,6 +127,9 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
     self.jboEditButton = [[UIBarButtonItem alloc] initWithTitle:@"编辑" style:UIBarButtonItemStylePlain
         target:self action:@selector(jboToggleEditing)];
     __weak typeof(self) weakSelf = self;
+    UIAction *controls=[UIAction actionWithTitle:@"归类开关…" image:[UIImage systemImageNamed:@"switch.2"] identifier:nil handler:^(__kindof UIAction *action) {
+        [weakSelf jboPerformWithoutSearch:^{ [weakSelf.navigationController pushViewController:[JBOSettingsController new] animated:YES]; }];
+    }];
     UIAction *appearance = [UIAction actionWithTitle:@"入口名称与图标…" image:[UIImage systemImageNamed:@"paintbrush.pointed"]
         identifier:nil handler:^(__kindof UIAction *action) { [weakSelf jboPresentEntryEditor]; }];
     UIAction *sponsor=[UIAction actionWithTitle:@"赞助一下（喝杯饮料）" image:[UIImage systemImageNamed:@"cup.and.saucer"] identifier:nil handler:^(__kindof UIAction *action) {
@@ -139,7 +143,7 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
         identifier:nil handler:^(__kindof UIAction *action) { [weakSelf jboConfirmResetAll]; }];
     reset.attributes = UIMenuElementAttributesDestructive;
     self.jboMoreButton = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"ellipsis.circle"]
-        menu:[UIMenu menuWithTitle:@"" children:@[appearance, support, reset]]];
+        menu:[UIMenu menuWithTitle:@"" children:@[controls, appearance, support, reset]]];
     self.jboMoreButton.accessibilityLabel = @"更多操作";
     self.navigationItem.rightBarButtonItems = @[self.jboEditButton, self.jboMoreButton];
     [self jboConfigureHeader];
