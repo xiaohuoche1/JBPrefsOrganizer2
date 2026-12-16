@@ -197,7 +197,7 @@ static BOOL JBOValidEntryIconData(NSData *data) {
 }
 - (NSString *)defaultEntryName { return self.applications ? @"应用归类" : @"插件归类"; }
 - (UIImage *)defaultEntryIcon {
-    NSString *base=self.applications ? @"Apps" : @"icon";
+    NSString *base=self.applications ? @"Apps" : @"Plugins";
     CGFloat scale=3;
 #if defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__) || defined(__IPHONE_OS_VERSION_MIN_REQUIRED)
     scale=UIScreen.mainScreen.scale;
