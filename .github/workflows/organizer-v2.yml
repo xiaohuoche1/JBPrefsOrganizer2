@@ -8,7 +8,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 35
     env:
       HOMEBREW_NO_AUTO_UPDATE: '1'
@@ -40,7 +40,8 @@ jobs:
             uname -m
             brew --version
             need=()
-            command -v ldid >/dev/null || need+=(ldid)
+            # Makefile uses Apple's codesign, not ldid. Avoid an unused
+            # formula that can build unsupported Intel dependencies.
             command -v dpkg-deb >/dev/null || need+=(dpkg)
             command -v gmake >/dev/null || need+=(make)
             if ((${#need[@]})); then brew install "${need[@]}"; fi
