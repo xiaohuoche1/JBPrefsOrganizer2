@@ -1,5 +1,8 @@
 name: Prepare reviewed Organizer 2.0.7
 on:
+  push:
+    branches: [tmp/organizer-207-coldstart]
+    paths: [.github/workflows/prepare207.yml]
   workflow_dispatch:
 permissions:
   contents: write
@@ -19,8 +22,7 @@ jobs:
           import base64,zlib,hashlib,subprocess
           root=Path.cwd()
           text=''.join((root/f'.ci/organizer207/part{i:02}.b64').read_text().strip() for i in range(3))
-          # Reverse four verified transcription omissions; the original full
-          # patch hash below is mandatory. No general repair or hash bypass.
+          # Reverse four verified transcription omissions; original hash mandatory.
           for old,new in [
               ('ZlCaBkIuc8KXzn3gtBl036A','ZlCaBkIuc8KXzn3ggtBl036A'),
               ('AO67gCWEDqA0QDSX58VyZh','AO67gCWEDqA0QDSXX58VyZh'),
