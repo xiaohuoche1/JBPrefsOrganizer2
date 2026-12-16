@@ -5,10 +5,17 @@ on:
     paths: [Organizer/**, .github/workflows/organizer-v2.yml]
 permissions:
   contents: read
+concurrency:
+  group: organizer-airpods-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   build:
-    runs-on: macos-15-intel
+    runs-on: macos-latest
     timeout-minutes: 35
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+      HOMEBREW_NO_INSTALL_UPGRADE: '1'
     defaults:
       run:
         working-directory: Organizer
@@ -18,15 +25,27 @@ jobs:
       - name: Layout and storage tests
         run: |
           set -euo pipefail
+          git rev-parse HEAD > SOURCE_COMMIT
           python3 tests/test_core.py | tee core-tests.json
           cc -std=c11 -Wall -Wextra -Werror -ISources tests/test_anchor.c -lm -o /tmp/anchor
           /tmp/anchor | tee anchor-tests.json
+          clang -std=c11 -Wall -Wextra -Werror -fsanitize=undefined -fsanitize-trap=undefined -ISources tests/test_anchor.c -lm -o /tmp/anchor-ubsan
+          /tmp/anchor-ubsan | tee anchor-ubsan-tests.json
           python3 tests/test_entry_store.py 2>&1 | tee entry-store-tests.json
       - name: Packaging tools
+        timeout-minutes: 8
         run: |
           set -euo pipefail
-          brew install ldid dpkg make
-          echo "$(brew --prefix make)/libexec/gnubin" >> "$GITHUB_PATH"
+          {
+            uname -m
+            brew --version
+            need=()
+            command -v ldid >/dev/null || need+=(ldid)
+            command -v dpkg-deb >/dev/null || need+=(dpkg)
+            command -v gmake >/dev/null || need+=(make)
+            if ((${#need[@]})); then brew install "${need[@]}"; fi
+            echo "$(brew --prefix make)/libexec/gnubin" >> "$GITHUB_PATH"
+          } 2>&1 | tee packaging-tools.log
       - name: Pinned Theos and Apple Xcode
         run: |
           set -euo pipefail
@@ -42,7 +61,7 @@ jobs:
           mkdir -p "$THEOS/sdks"
           ln -sfn "$SDK_PATH" "$THEOS/sdks/iPhoneOS${SDK_VER}.sdk"
           echo "THEOS=$THEOS" >> "$GITHUB_ENV"
-          { sw_vers; xcodebuild -version; xcrun clang --version; echo "SDK $SDK_VER"; git -C "$THEOS" rev-parse HEAD; } | tee toolchain.txt
+          { sw_vers; uname -m; xcodebuild -version; xcrun clang --version; echo "SDK $SDK_VER"; git -C "$THEOS" rev-parse HEAD; } | tee toolchain.txt
           git -C "$THEOS" submodule status --recursive > theos-submodules.txt
       - name: Dual builds and verification
         run: |
@@ -56,8 +75,7 @@ jobs:
             python3 tests/verify_deb.py "dist/JiboOrganizer_2.0.5_$SCHEME.deb" "$SCHEME" 2>&1 | tee "$SCHEME-verification.log"
           done
           git -C .. archive --format=zip HEAD Organizer .github/workflows/organizer-v2.yml > dist/Organizer_2.0.5_source.zip
-          cp anchor-tests.json core-tests.json entry-store-tests.json theos-submodules.txt toolchain.txt README.md RELEASE_NOTES.md *-build.log *-verification.log dist/
-          git rev-parse HEAD > dist/SOURCE_COMMIT
+          cp SOURCE_COMMIT *-tests.json theos-submodules.txt toolchain.txt README.md RELEASE_NOTES.md *-build.log *-verification.log packaging-tools.log dist/
           (cd dist && shasum -a 256 JiboOrganizer_*.deb Organizer_2.0.5_source.zip > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         if: always()
@@ -67,9 +85,9 @@ jobs:
             Organizer/dist/
             Organizer/*-build.log
             Organizer/*-verification.log
-            Organizer/anchor-tests.json
-            Organizer/core-tests.json
-            Organizer/entry-store-tests.json
+            Organizer/*-tests.json
+            Organizer/packaging-tools.log
             Organizer/toolchain.txt
+            Organizer/SOURCE_COMMIT
           if-no-files-found: warn
           retention-days: 14
