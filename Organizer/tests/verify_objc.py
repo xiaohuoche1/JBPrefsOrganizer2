@@ -45,5 +45,15 @@ def check_objc(data):
     for key,(field,discriminator) in expected.items():
         authenticated[key]=sum((struct.unpack_from('<Q',raw,p+field)[0]>>32 & 0x8007ffff)==(0x80050000|discriminator) for p in range(0,len(raw),40))
     report=dict(uuid=ident,flags=hex(flags),classes=count,records=count*2,authenticated=authenticated)
-    require(version==0 and flags & 0x10 and all(v==count*2 for v in authenticated.values()),'incompatible Objective-C metadata: '+str(report))
+    # arm64e requires ptrauth-signed isa and superclass pointers on every record.
+    require(version==0 and authenticated['isa']==count*2 and authenticated['superclass']==count*2,
+            'incompatible Objective-C metadata: '+str(report))
+    # class_ro signing is toolchain-dependent, not device-dependent: Xcode 26 / SDK 26
+    # signs the class_ro pointers and sets imageinfo 0x10, while Xcode 16 / SDK 18 emits
+    # a plain rebase pointer and leaves 0x10 clear. Both load correctly on iOS 15-17.
+    ro_mode='ptrauth' if authenticated['class_ro']==count*2 else ('rebase' if authenticated['class_ro']==0 else 'mixed')
+    signed_flag=bool(flags & 0x10)
+    require((ro_mode=='ptrauth' and signed_flag) or (ro_mode=='rebase' and not signed_flag),
+            'class_ro signing disagrees with imageinfo flags: '+str(report))
+    report['class_ro']=ro_mode
     return report

@@ -94,7 +94,7 @@ with tempfile.TemporaryDirectory() as td:
         if sub==0x80000002:
             from verify_objc import check_objc
             meta=check_objc(thin)
-            test(True,'signed class RO, isa and superclass records on arm64e')
+            test(True,'arm64e metadata: isa and superclass signed, class_ro '+meta['class_ro'])
         slices.append({'cpu_subtype':hex(sub),'minos':'15.0','dependencies':deps,'rpaths':rpaths,'objc':meta})
     test({s['cpu_subtype'] for s in slices}=={'0x0','0x80000002'},'real modern arm64e ABI subtype and arm64')
     subprocess.run(['lipo',str(lib),'-verify_arch','arm64','arm64e'],check=True)
