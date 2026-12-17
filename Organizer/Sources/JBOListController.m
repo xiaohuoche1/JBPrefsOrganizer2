@@ -11,6 +11,85 @@ static NSString *JBOUITrim(NSString *value) {
         ? [value stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] : @"";
 }
 
+static CGFloat JBOListClampRadius(CGFloat radius, CGSize size) {
+    if (!isfinite(radius) || !isfinite(size.width) || !isfinite(size.height)) return 0;
+    if (size.width <= 0 || size.height <= 0) return 0;
+    CGFloat limit = MIN(size.width, size.height) / 2.0;
+    return MAX(0, MIN(radius, limit));
+}
+
+static UIColor *JBOListAccent(BOOL applications) {
+    return applications ? UIColor.systemBlueColor : UIColor.systemPurpleColor;
+}
+
+static NSCache *JBOTileCache(void) {
+    static NSCache *cache;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ cache = [NSCache new]; cache.countLimit = 256; });
+    return cache;
+}
+
+/// Translucent accent panel used by the list header; follows light/dark automatically.
+@interface JBOListGlassPanel : UIView
+@property (nonatomic) BOOL applications;
+@end
+
+@implementation JBOListGlassPanel {
+    CAGradientLayer *_fill;
+    CAGradientLayer *_sheen;
+    CAShapeLayer *_border;
+}
+- (instancetype)initWithFrame:(CGRect)frame {
+    if ((self = [super initWithFrame:frame])) {
+        _fill = [CAGradientLayer layer];
+        _fill.startPoint = CGPointMake(0, 0);
+        _fill.endPoint = CGPointMake(1, 1);
+        [self.layer addSublayer:_fill];
+        _sheen = [CAGradientLayer layer];
+        _sheen.startPoint = CGPointMake(0, 0);
+        _sheen.endPoint = CGPointMake(0.3, 1);
+        [self.layer addSublayer:_sheen];
+        _border = [CAShapeLayer layer];
+        _border.fillColor = UIColor.clearColor.CGColor;
+        _border.lineWidth = 1;
+        [self.layer addSublayer:_border];
+        [self jboApplyColors];
+    }
+    return self;
+}
+- (void)setApplications:(BOOL)applications {
+    _applications = applications;
+    [self jboApplyColors];
+}
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGFloat radius = JBOListClampRadius(20, self.bounds.size);
+    self.layer.cornerRadius = radius;
+    self.layer.cornerCurve = kACornerCurveContinuous;
+    _fill.frame = self.bounds;
+    _sheen.frame = CGRectMake(0, 0, self.bounds.size.width, MAX(0, self.bounds.size.height * 0.6));
+    CGRect rect = CGRectInset(self.bounds, 0.5, 0.5);
+    _border.path = [UIBezierPath bezierPathWithRoundedRect:rect cornerRadius:JBOListClampRadius(20, rect.size)].CGPath;
+}
+- (void)traitCollectionDidChange:(UITraitCollection *)previous {
+    [super traitCollectionDidChange:previous];
+    if (previous.userInterfaceStyle != self.traitCollection.userInterfaceStyle) [self jboApplyColors];
+}
+- (void)jboApplyColors {
+    BOOL dark = self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
+    UIColor *accent = JBOListAccent(self.applications);
+    _fill.colors = dark
+        ? @[(id)[accent colorWithAlphaComponent:0.30].CGColor, (id)[UIColor colorWithWhite:1 alpha:0.06].CGColor]
+        : @[(id)[UIColor colorWithWhite:1 alpha:0.92].CGColor, (id)[accent colorWithAlphaComponent:0.20].CGColor];
+    _fill.locations = @[@0, @1];
+    _sheen.colors = dark
+        ? @[(id)[UIColor colorWithWhite:1 alpha:0.12].CGColor, (id)[UIColor clearColor].CGColor]
+        : @[(id)[UIColor colorWithWhite:1 alpha:0.55].CGColor, (id)[UIColor clearColor].CGColor];
+    _border.strokeColor = (dark ? [UIColor colorWithWhite:1 alpha:0.16]
+                               : [[UIColor whiteColor] colorWithAlphaComponent:0.85]).CGColor;
+}
+@end
+
 static void JBOUIReportError(UIViewController *host, NSString *message) {
     dispatch_async(dispatch_get_main_queue(), ^{
         UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"未能保存"
@@ -115,6 +194,7 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
     self.jboShowingAll = !self.jboStore.favoriteKeys.count;
     self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
     self.navigationItem.backButtonTitle = @"归类";
+    self.view.tintColor = JBOListAccent(self.applications);
     self.definesPresentationContext = YES;
     self.jboSearch = [[UISearchController alloc] initWithSearchResultsController:nil];
     self.jboSearch.searchResultsUpdater = self;
@@ -179,10 +259,9 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
     self.jboHint.numberOfLines = 0;
     self.jboHint.textAlignment = NSTextAlignmentNatural;
     self.jboHeader = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 320, 208)];
-    self.jboOverview = [UIView new];
-    self.jboOverview.backgroundColor = UIColor.secondarySystemGroupedBackgroundColor;
-    self.jboOverview.layer.cornerRadius = 18;
-    self.jboOverview.layer.cornerCurve = kCACornerCurveContinuous;
+    JBOListGlassPanel *panel = [JBOListGlassPanel new];
+    panel.applications = self.applications;
+    self.jboOverview = panel;
     self.jboOverview.clipsToBounds = YES;
     self.jboOverviewTitle = [UILabel new];
     self.jboOverviewTitle.text = @"让设置井然有序";
@@ -208,7 +287,7 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
     for (UIView *child in @[self.jboOverviewIcon,self.jboOverviewTitle,self.jboSummary]) [self.jboOverview addSubview:child];
     self.jboOverview.accessibilityElements = @[self.jboOverviewTitle,self.jboSummary];
     [self.jboHeader addSubview:self.jboOverview];
-    [self.jboHeader addSubview:self.jboModes];
+    [self.jboOverview addSubview:self.jboModes];
     [self.jboHeader addSubview:self.jboHint];
     UITableView *table = [self jboTable];
     table.tableHeaderView = self.jboHeader;
@@ -237,22 +316,22 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
     CGFloat titleHeight = ceil([self.jboOverviewTitle sizeThatFits:CGSizeMake(textWidth, CGFLOAT_MAX)].height);
     CGFloat summaryHeight = ceil([self.jboSummary sizeThatFits:CGSizeMake(textWidth, CGFLOAT_MAX)].height);
     CGFloat bodyHeight = titleHeight + 5 + summaryHeight;
-    CGFloat cardHeight = MAX(88, bodyHeight + 32);
+    UIFont *segmentFont = [UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
+    CGFloat segmentHeight = MAX(36, ceil(segmentFont.lineHeight + 12));
+    CGFloat cardHeight = MAX(120, 22 + bodyHeight + 14 + segmentHeight + 14);
     self.jboOverview.frame = CGRectMake(left, 8, available, cardHeight);
-    self.jboOverviewIcon.frame = CGRectMake(rtl ? available - 56 : 16, floor((cardHeight - 40) / 2), 40, 40);
+    self.jboOverviewIcon.frame = CGRectMake(rtl ? available - 52 : 16, 22, 40, 40);
     CGFloat textX = (rtl || iconHidden) ? 16 : 72;
-    CGFloat textY = floor((cardHeight - bodyHeight) / 2);
+    CGFloat textY = 22;
     self.jboOverviewTitle.frame = CGRectMake(textX, textY, textWidth, titleHeight);
     self.jboSummary.frame = CGRectMake(textX, textY + titleHeight + 5, textWidth, summaryHeight);
-    UIFont *segmentFont = [UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
-    CGFloat segmentHeight = MAX(44, ceil(segmentFont.lineHeight + 14));
-    CGFloat segmentY = cardHeight + 24;
-    self.jboModes.frame = CGRectMake(left, segmentY, available, segmentHeight);
+    self.jboModes.frame = CGRectMake(16, cardHeight - segmentHeight - 14,
+        MAX(1, available - 32), segmentHeight);
     CGFloat hintWidth = MAX(1, available - 4);
     CGFloat hintHeight = ceil([self.jboHint sizeThatFits:CGSizeMake(hintWidth, CGFLOAT_MAX)].height);
-    CGFloat hintY = segmentY + segmentHeight + 12;
+    CGFloat hintY = 8 + cardHeight + 14;
     self.jboHint.frame = CGRectMake(left + 2, hintY, hintWidth, hintHeight);
-    CGFloat height = hintY + hintHeight + 16;
+    CGFloat height = hintY + hintHeight + 10;
     if (fabs(self.jboHeader.bounds.size.height - height) > 0.5 ||
         fabs(self.jboHeader.bounds.size.width - width) > 0.5) {
         self.jboHeader.frame = CGRectMake(0, 0, width, height);
@@ -420,6 +499,26 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
     return self.jboVisibleItems[(NSUInteger)path.row];
 }
 
+- (UIImage *)jboTiledIcon:(UIImage *)icon key:(NSString *)key {
+    if (!icon) return nil;
+    BOOL dark = self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
+    NSString *cacheKey = [NSString stringWithFormat:@"%d-%d-%@", (int)self.applications, (int)dark, key ?: @""];
+    UIImage *cached = [JBOTileCache() objectForKey:cacheKey];
+    if (cached) return cached;
+    CGFloat side = 36;
+    UIColor *accent = JBOListAccent(self.applications);
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(side, side)];
+    UIImage *tiled = [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
+        UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, side, side)
+            cornerRadius:JBOListClampRadius(9, CGSizeMake(side, side))];
+        [[accent colorWithAlphaComponent:(dark ? 0.26 : 0.14)] setFill];
+        [path fill];
+        [icon drawInRect:CGRectInset(CGRectMake(0, 0, side, side), 5, 5)];
+    }];
+    if (tiled) [JBOTileCache() setObject:tiled forKey:cacheKey];
+    return tiled;
+}
+
 - (void)jboDecorateCell:(UITableViewCell *)cell item:(JBOItem *)item {
     if ([cell.accessoryView isKindOfClass:JBOFavoriteAccessory.class]) {
         JBOFavoriteAccessory *old = (id)cell.accessoryView;
@@ -443,7 +542,7 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
     star.itemKey = item.key;
     BOOL favorite = [self.jboStore isFavorite:item.key];
     [star setImage:[UIImage systemImageNamed:favorite ? @"star.fill" : @"star"] forState:UIControlStateNormal];
-    star.tintColor = favorite ? UIColor.systemOrangeColor : UIColor.secondaryLabelColor;
+    star.tintColor = favorite ? JBOListAccent(self.applications) : UIColor.secondaryLabelColor;
     star.accessibilityLabel = [NSString stringWithFormat:@"%@，%@", [self jboNameForItem:item], favorite ? @"取消常用" : @"加入常用"];
     [star addTarget:self action:@selector(jboFavoriteTapped:) forControlEvents:UIControlEventTouchUpInside];
     [accessory addSubview:star];
@@ -474,10 +573,22 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
     content.textProperties.numberOfLines=0;
     content.directionalLayoutMargins=NSDirectionalEdgeInsetsMake(12,16,12,8);
     content.imageToTextPadding=14;
-    content.image=[self.jboStore iconForItem:item] ?: [UIImage systemImageNamed:@"puzzlepiece.extension.fill"];
-    content.imageProperties.maximumSize=CGSizeMake(32,32);
-    content.imageProperties.reservedLayoutSize=CGSizeMake(32,32);
-    content.imageProperties.cornerRadius=8;
+    UIImage *rawIcon=[self.jboStore iconForItem:item] ?: [UIImage systemImageNamed:
+        (self.applications ? @"app.fill" : @"puzzlepiece.extension.fill")];
+    content.image=[self jboTiledIcon:rawIcon key:item.key];
+    content.imageProperties.maximumSize=CGSizeMake(36,36);
+    content.imageProperties.reservedLayoutSize=CGSizeMake(36,36);
+    content.imageProperties.cornerRadius=0;
+    NSString *shownName=[self jboNameForItem:item];
+    NSString *originalName=item.originalName ?: @"";
+    NSString *secondaryText=(originalName.length && ![shownName isEqualToString:originalName])
+        ? [@"原名 " stringByAppendingString:originalName] : item.key;
+    if (secondaryText.length) {
+        content.secondaryText=secondaryText;
+        content.secondaryTextProperties.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+        content.secondaryTextProperties.color=UIColor.secondaryLabelColor;
+        content.secondaryTextProperties.numberOfLines=1;
+    }
     cell.contentConfiguration=content;
     cell.accessoryView=nil; cell.accessoryType=UITableViewCellAccessoryDisclosureIndicator;
     [self jboDecorateCell:cell item:item];
