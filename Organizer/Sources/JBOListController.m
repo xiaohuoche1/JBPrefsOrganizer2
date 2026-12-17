@@ -65,7 +65,7 @@ static NSCache *JBOTileCache(void) {
     [super layoutSubviews];
     CGFloat radius = JBOListClampRadius(20, self.bounds.size);
     self.layer.cornerRadius = radius;
-    self.layer.cornerCurve = kACornerCurveContinuous;
+    self.layer.cornerCurve = kCACornerCurveContinuous;
     _fill.frame = self.bounds;
     _sheen.frame = CGRectMake(0, 0, self.bounds.size.width, MAX(0, self.bounds.size.height * 0.6));
     CGRect rect = CGRectInset(self.bounds, 0.5, 0.5);

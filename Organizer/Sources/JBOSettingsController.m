@@ -87,7 +87,7 @@ typedef NS_ENUM(NSInteger, JBOGlassEdge) {
 }
 - (instancetype)initWithFrame:(CGRect)frame {
     if ((self=[super initWithFrame:frame])) {
-        self.layer.cornerCurve=kACornerCurveContinuous;
+        self.layer.cornerCurve=kCACornerCurveContinuous;
         self.layer.masksToBounds=YES;
         _sheen=[CAGradientLayer layer];
         _sheen.startPoint=CGPointMake(0,0);
@@ -172,7 +172,7 @@ typedef NS_ENUM(NSInteger, JBOGlassEdge) {
         [self.contentView addSubview:_card];
         _iconView=[[UIImageView alloc] initWithFrame:CGRectZero];
         _iconView.contentMode=UIViewContentModeScaleAspectFit;
-        _iconView.layer.cornerCurve=kACornerCurveContinuous;
+        _iconView.layer.cornerCurve=kCACornerCurveContinuous;
         _iconView.clipsToBounds=YES;
         [_card addSubview:_iconView];
         _titleLabel=[[UILabel alloc] initWithFrame:CGRectZero];
@@ -193,7 +193,7 @@ typedef NS_ENUM(NSInteger, JBOGlassEdge) {
         _pillLabel.textColor=UIColor.secondaryLabelColor;
         _pillLabel.textAlignment=NSTextAlignmentCenter;
         _pillLabel.clipsToBounds=YES;
-        _pillLabel.layer.cornerCurve=kACornerCurveContinuous;
+        _pillLabel.layer.cornerCurve=kCACornerCurveContinuous;
         _pillLabel.layer.borderWidth=1;
         [_card addSubview:_pillLabel];
         _chevronView=[[UIImageView alloc] initWithImage:nil];
