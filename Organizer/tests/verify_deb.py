@@ -14,7 +14,7 @@ def run(*args):return subprocess.check_output(args,text=True).strip()
 info={k:run('dpkg-deb','-f',str(pkg),k) for k in ('Package','Version','Architecture','Depends','Conflicts')}
 test(info['Architecture']==expected_arch,'scheme package architecture')
 test(info['Package']=='com.jiboteng.prefsorganizer','upgrade package id')
-test(info['Version']=='2.0.9','exact stable finalpackage version')
+test(info['Version']=='2.0.10','exact stable finalpackage version')
 test('firmware (<< 17.3.2)' in info['Depends'],'upper OS bound')
 test('firmware (>= 15.0)' in info['Depends'],'lower OS bound')
 test('mobilesubstrate | ellekit' in info['Depends'] and 'preferenceloader' in info['Depends'],'injection and PreferenceLoader dependencies')

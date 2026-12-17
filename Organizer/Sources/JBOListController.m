@@ -582,7 +582,7 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
     NSString *shownName=[self jboNameForItem:item];
     NSString *originalName=item.originalName ?: @"";
     NSString *secondaryText=(originalName.length && ![shownName isEqualToString:originalName])
-        ? [@"原名 " stringByAppendingString:originalName] : item.key;
+        ? [@"原名 " stringByAppendingString:originalName] : nil;
     if (secondaryText.length) {
         content.secondaryText=secondaryText;
         content.secondaryTextProperties.font=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
