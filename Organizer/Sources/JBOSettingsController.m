@@ -62,7 +62,7 @@
     cell.imageView.image=nil; cell.textLabel.text=nil; cell.detailTextLabel.text=nil;
     cell.accessibilityLabel=nil; cell.accessibilityValue=nil;
     if (path.section==0) {
-        cell.textLabel.text=@"季伯归类"; cell.detailTextLabel.text=@"让设置井然有序 · 2.0.7";
+        cell.textLabel.text=@"季伯归类"; cell.detailTextLabel.text=@"让设置井然有序 · 2.0.8";
         UIImage *icon=[UIImage imageWithContentsOfFile:JBOJBPath(@"/Library/Application Support/JBOOrganizer/PackageIcon@3x.png")];
         if (icon) {
             UIGraphicsImageRenderer *renderer=[[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(44,44)];
@@ -73,7 +73,7 @@
         cell.imageView.clipsToBounds=YES; return cell;
     }
     if (path.section==3) {
-        cell.textLabel.text=@"版本"; cell.detailTextLabel.text=@"2.0.7"; return cell;
+        cell.textLabel.text=@"版本"; cell.detailTextLabel.text=@"2.0.8"; return cell;
     }
     JBOControlKind kind=path.section==1 ? JBOControlMaster : (path.row==0 ? JBOControlPlugins : JBOControlApplications);
     NSString *label=kind==JBOControlMaster ? @"启用归类" : (kind==JBOControlPlugins ? @"插件归类" : @"应用归类");
