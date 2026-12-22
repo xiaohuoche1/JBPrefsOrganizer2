@@ -106,7 +106,7 @@ for needle in ('JBOEntryLayoutMake','desiredHeightForWidth:table.bounds.size.wid
                'UIControlEventTouchCancel','UIAccessibilityTraitButton'):
     check(needle in tweak,'entry appearance/accessibility guard '+needle)
 for needle in ('jboLayingOutHeader','JBOListBackdropView','UIColor.clearColor',
-               'content.imageProperties.reservedLayoutSize','%lu 个插件 · %lu 个常用'):
+               'content.imageProperties.reservedLayoutSize','%lu 个常用 · 让设置井然有序'):
     check(needle in ui,'list appearance guard '+needle)
 # Entrance appearance is independent and all form changes are staged until Save.
 entry=(ROOT/'Sources/JBOEntryEditor.m').read_text()
@@ -137,6 +137,6 @@ for needle in ('initWithStore:host.jboStore', 'initWithItem:item store:host.jboS
 for needle in ('JBOApplicationID(s)', 'app.applicationType isEqual:@"User"', 'app.applicationIdentifier isEqual:key', 'Applications.plist', 'applicationCatalog] publishItems:apps'):
     check(needle in core,'application guards '+needle)
 control=(ROOT/'control').read_text()
-check('Version: 2.0.11\n' in control,'stable version newer than all test builds')
+check('Version: 2.0.12\n' in control,'stable version newer than all test builds')
 check('firmware (>= 15.0)' in control and 'firmware (<< 17.3.2)' in control,'package firmware bounds')
 print(json.dumps({'status':'PASS','checks':checks,'ordering_fuzz_cases':2000,'geometry_cases':layout['geometry_cases'],'placement_cases':placement['placement_cases'],'scope':'native portable C + source guardrails, NOT iOS runtime'},ensure_ascii=False,indent=2))

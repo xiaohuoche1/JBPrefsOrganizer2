@@ -348,7 +348,7 @@ typedef NS_ENUM(NSInteger, JBOGlassEdge) {
         JBOGlassCell *cell=[self jboCellForTable:table edge:JBOGlassEdgeSingle];
         cell.titleLabel.text=@"季伯归类";
         cell.titleLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleTitle2];
-        cell.subtitleLabel.text=@"让设置井然有序 · 2.0.11";
+        cell.subtitleLabel.text=@"让设置井然有序 · 2.0.12";
         cell.iconView.image=[self jboAsset:@"PackageIcon@3x.png" side:52];
         cell.iconView.layer.cornerRadius=JBOClampedRadius(14, CGSizeMake(52,52));
         cell.iconSide=52;
@@ -360,7 +360,7 @@ typedef NS_ENUM(NSInteger, JBOGlassEdge) {
         JBOGlassCell *cell=[self jboCellForTable:table edge:JBOGlassEdgeSingle];
         cell.titleLabel.text=@"版本";
         cell.subtitleLabel.text=nil;
-        cell.pillLabel.text=@"2.0.11";
+        cell.pillLabel.text=@"2.0.12";
         cell.pillLabel.textColor=UIColor.secondaryLabelColor;
         cell.chevronView.image=[UIImage systemImageNamed:@"chevron.right"];
         cell.selectionStyle=UITableViewCellSelectionStyleDefault;
