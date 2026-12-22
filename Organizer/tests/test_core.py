@@ -105,7 +105,7 @@ for needle in ('JBOEntryLayoutMake','desiredHeightForWidth:table.bounds.size.wid
                'self.titleLabel.numberOfLines=0','self.titleLabel.adjustsFontForContentSizeCategory=YES',
                'UIControlEventTouchCancel','UIAccessibilityTraitButton'):
     check(needle in tweak,'entry appearance/accessibility guard '+needle)
-for needle in ('jboLayingOutHeader','UIColor.systemGroupedBackgroundColor',
+for needle in ('jboLayingOutHeader','JBOListBackdropView','UIColor.clearColor',
                'content.imageProperties.reservedLayoutSize','%lu 个插件 · %lu 个常用'):
     check(needle in ui,'list appearance guard '+needle)
 # Entrance appearance is independent and all form changes are staged until Save.
