@@ -153,6 +153,67 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
     });
 }
 
+/// App artwork comes from MobileIcons and costs a full render per icon, so rows ask
+/// for a cached image first and the miss is filled in on the main run loop in small
+/// steps. The old code rendered every visible icon inside cellForRow, which is what
+/// kept the list blank for about a second after the push animation ended.
+@interface JBOIconLoader : NSObject
++ (instancetype)sharedLoader;
+- (UIImage *)iconForItem:(JBOItem *)item store:(JBOStore *)store placeholder:(NSString *)symbol;
+- (void)observeController:(id)controller;
+@end
+
+@interface JBOIconLoader ()
+@property (nonatomic, strong) NSMutableDictionary<NSString *, UIImage *> *cache;
+@property (nonatomic, strong) NSMutableDictionary<NSString *, NSNumber *> *stamps;
+@property (nonatomic, strong) NSMutableArray<JBOItem *> *queue;
+@property (nonatomic) BOOL pumping;
+@property (nonatomic, weak) id observer;
+@end
+
+@implementation JBOIconLoader
++ (instancetype)sharedLoader {
+    static JBOIconLoader *loader; static dispatch_once_t once;
+    dispatch_once(&once, ^{ loader=[self new]; loader.cache=[NSMutableDictionary dictionary];
+        loader.queue=[NSMutableArray array]; loader.stamps=[NSMutableDictionary dictionary]; });
+    return loader;
+}
+- (UIImage *)iconForItem:(JBOItem *)item store:(JBOStore *)store placeholder:(NSString *)symbol {
+    if (!item.key.length) return [UIImage systemImageNamed:symbol];
+    NSData *custom = [store customIconDataForKey:item.key];
+    NSUInteger stamp = custom ? custom.hash : 0;
+    UIImage *cached = self.cache[item.key];
+    if (cached && self.stamps[item.key].unsignedIntegerValue == stamp) return cached;
+    if (cached) { [self.cache removeObjectForKey:item.key]; [self.stamps removeObjectForKey:item.key]; }
+    UIImage *ready = [store fastIconForItem:item];
+    if (ready) { self.cache[item.key] = ready; self.stamps[item.key] = @(stamp); return ready; }
+    if (![self.queue containsObject:item]) [self.queue addObject:item];
+    [self pump];
+    return [UIImage systemImageNamed:symbol];
+}
+- (void)observeController:(id)controller { if (controller) self.observer = controller; }
+- (void)pump {
+    if (self.pumping || !self.queue.count) return;
+    self.pumping = YES;
+    dispatch_async(dispatch_get_main_queue(), ^{ [self pumpStep]; });
+}
+- (void)pumpStep {
+    NSUInteger budget = 2;
+    while (budget-- > 0 && self.queue.count) {
+        JBOItem *item = self.queue.firstObject;
+        [self.queue removeObjectAtIndex:0];
+        UIImage *image = item.originalIcon;
+        if (!image) continue;
+        self.cache[item.key] = image; self.stamps[item.key] = @0;
+        id observer = self.observer;
+        if ([observer respondsToSelector:@selector(jboIconDidLoadForKey:)])
+            [observer jboIconDidLoadForKey:item.key];
+    }
+    if (self.queue.count) dispatch_async(dispatch_get_main_queue(), ^{ [self pumpStep]; });
+    else self.pumping = NO;
+}
+@end
+
 @interface JBOFavoriteButton : UIButton
 @property (nonatomic, copy) NSString *itemKey;
 @end
@@ -220,6 +281,17 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
     return name.length ? name : (item.key.length ? item.key : (self.applications ? @"未命名应用" : @"未命名插件"));
 }
 
+- (void)jboIconDidLoadForKey:(NSString *)key {
+    if (!self.jboItemsLoaded || !key.length || !self.isViewLoaded || !self.view.window) return;
+    NSUInteger row=[self.jboVisibleItems indexOfObjectPassingTest:^BOOL(JBOItem *item, NSUInteger idx, BOOL *stop) {
+        return [item.key isEqual:key];
+    }];
+    if (row==NSNotFound) return;
+    NSIndexPath *path=[NSIndexPath indexPathForRow:(NSInteger)row inSection:0];
+    if ([[self jboTable].indexPathsForVisibleRows containsObject:path])
+        [[self jboTable] reloadRowsAtIndexPaths:@[path] withRowAnimation:UITableViewRowAnimationNone];
+}
+
 - (void)jboRebuildVisibleItems {
     JBOStore *store=self.jboStore;
     NSArray<JBOItem *> *items=[store orderedItems:self.jboCatalog.items favoritesOnly:!self.jboShowingAll];
@@ -279,8 +351,10 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
     self.jboMoreButton.accessibilityLabel = @"更多操作";
     self.navigationItem.rightBarButtonItems = @[self.jboEditButton, self.jboMoreButton];
     [self jboConfigureHeader];
-    // Nothing is built into rows until the push animation is over: filling 100+ rows
-    // inside viewDidLoad delayed the very first frame of the transition.
+    // Rows are built up front again: with icon rendering moved off the row path the
+    // rebuild is a cheap sort, and deferring it only made the list look empty.
+    self.jboItemsLoaded = YES;
+    [self jboRebuildVisibleItems];
     self.jboNeedsReload = YES;
     NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
     [center addObserver:self selector:@selector(jboModelChanged:) name:JBOCatalogDidChangeNotification object:self.jboCatalog];
@@ -618,8 +692,10 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
     content.textProperties.numberOfLines=0;
     content.directionalLayoutMargins=NSDirectionalEdgeInsetsMake(12,16,12,8);
     content.imageToTextPadding=14;
-    content.image=[self.jboStore iconForItem:item] ?: [UIImage systemImageNamed:
-        (self.applications ? @"app.fill" : @"puzzlepiece.extension.fill")];
+    JBOIconLoader *icons=[JBOIconLoader sharedLoader];
+    [icons observeController:self];
+    content.image=[icons iconForItem:item store:self.jboStore
+        placeholder:(self.applications ? @"app.fill" : @"puzzlepiece.extension.fill")];
     content.imageProperties.maximumSize=CGSizeMake(34,34);
     content.imageProperties.reservedLayoutSize=CGSizeMake(34,34);
     content.imageProperties.cornerRadius=9;

@@ -16,6 +16,9 @@ FOUNDATION_EXPORT BOOL JBOIsControlsSpecifier(PSSpecifier *specifier);
 @property(nonatomic, strong) PSSpecifier *specifier;
 @property(nonatomic, weak, nullable) PSListController *nativeOwner;
 @property(nonatomic, strong, nullable) UIImage *originalIcon;
+// Stored artwork only. Application items resolve their icon lazily (expensive
+// MobileIcons render), so callers that must not block use this instead.
+- (UIImage *)jboCachedOriginalIcon;
 @end
 
 @interface JBOCatalog : NSObject
@@ -47,6 +50,8 @@ FOUNDATION_EXPORT BOOL JBOIsControlsSpecifier(PSSpecifier *specifier);
 - (BOOL)saveOrder:(NSArray<NSString *> *)keys favoritesOnly:(BOOL)favoritesOnly;
 - (NSString *)displayNameForItem:(JBOItem *)item;
 - (UIImage *)iconForItem:(JBOItem *)item;
+- (UIImage *)fastIconForItem:(JBOItem *)item;
+- (NSData *)customIconDataForKey:(NSString *)key;
 - (BOOL)setCustomName:(nullable NSString *)name forKey:(NSString *)key;
 - (BOOL)setIconData:(nullable NSData *)data forKey:(NSString *)key;
 - (BOOL)saveName:(nullable NSString *)name favorite:(BOOL)favorite iconData:(nullable NSData *)data updateIcon:(BOOL)updateIcon forKey:(NSString *)key;

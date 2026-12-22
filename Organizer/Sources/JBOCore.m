@@ -152,6 +152,15 @@ static BOOL JBOValidEntryIconData(NSData *data) {
     return [self commit:next];
 }
 - (NSString *)displayNameForItem:(JBOItem *)item { return self.state[@"names"][item.key] ?: item.originalName; }
+- (NSData *)customIconDataForKey:(NSString *)key {
+    id data=self.state[@"icons"][key];
+    return [data isKindOfClass:NSData.class] ? data : nil;
+}
+- (UIImage *)fastIconForItem:(JBOItem *)item {
+    NSData *data=self.state[@"icons"][item.key];
+    UIImage *image=data ? [UIImage imageWithData:data scale:3] : nil;
+    return image ?: [item jboCachedOriginalIcon];
+}
 - (UIImage *)iconForItem:(JBOItem *)item {
     NSData *data=self.state[@"icons"][item.key];
     UIImage *image=data ? [UIImage imageWithData:data scale:3] : nil;
@@ -360,7 +369,11 @@ static UIImage *JBOReadOriginalIcon(PSSpecifier *s) {
 @interface JBOApplicationItem : JBOItem
 @property(nonatomic,copy) NSString *appID;
 @end
+@implementation JBOItem (JBOCachedIcon)
+- (UIImage *)jboCachedOriginalIcon { return self.originalIcon; }
+@end
 @implementation JBOApplicationItem
+- (UIImage *)jboCachedOriginalIcon { return [super originalIcon]; }
 - (UIImage *)originalIcon {
     UIImage *cached=[super originalIcon];
     if (cached || !NSThread.isMainThread) return cached;
