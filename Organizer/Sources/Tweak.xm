@@ -575,6 +575,8 @@ static BOOL JBOConcealsRootRow(PSListController *root, NSIndexPath *path) {
     [[JBOCatalog sharedCatalog] receiveRootSpecifiers:[(PSListController *)self specifiers] owner:(PSListController *)self];
     [JBOGetCatalogMonitor((PSListController *)self) start];
     JBOInstallEntryFooter((PSListController *)self,NO);
+    // Build both category pages while the user is still looking at Settings.
+    [JBOListController jboScheduleWarmUpForSize:((PSListController *)self).view.bounds.size];
 }
 - (void)viewWillDisappear:(BOOL)animated {
     [JBOGetCatalogMonitor((PSListController *)self) stop];
@@ -599,8 +601,10 @@ static BOOL JBOConcealsRootRow(PSListController *root, NSIndexPath *path) {
     if (!JBOControls.sharedControls.effectivePluginsEnabled) return;
     PSListController *root=(PSListController *)self;
     [[JBOCatalog sharedCatalog] receiveRootSpecifiers:[root specifiers] owner:root];
-    JBOListController *controller=[JBOListController new];
+    JBOListController *controller=[JBOListController sharedPageForApplications:NO];
+    if (controller.navigationController) return;
     controller.parentController=root; controller.rootController=root.rootController;
+    [controller jboResetForPresentation];
     [root showController:controller];
 }
 %new
@@ -608,9 +612,11 @@ static BOOL JBOConcealsRootRow(PSListController *root, NSIndexPath *path) {
     if (!JBOControls.sharedControls.effectiveApplicationsEnabled) return;
     PSListController *root=(PSListController *)self;
     [[JBOCatalog sharedCatalog] receiveRootSpecifiers:[root specifiers] owner:root];
-    JBOListController *controller=[JBOListController new];
+    JBOListController *controller=[JBOListController sharedPageForApplications:YES];
     controller.applications=YES;
+    if (controller.navigationController) return;
     controller.parentController=root; controller.rootController=root.rootController;
+    [controller jboResetForPresentation];
     [root showController:controller];
 }
 %end

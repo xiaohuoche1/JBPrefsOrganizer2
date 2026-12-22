@@ -250,11 +250,51 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
 @property (nonatomic) BOOL jboShowingAll;
 @property (nonatomic) BOOL jboNeedsReload;
 @property (nonatomic) BOOL jboItemsLoaded;
+@property (nonatomic) NSUInteger jboBuiltRevision;
 @property (nonatomic) BOOL jboReloadScheduled;
 @property (nonatomic, copy) void (^jboPendingPresentation)(void);
 @end
 
 @implementation JBOListController
++ (instancetype)sharedPageForApplications:(BOOL)applications {
+    static JBOListController *plugins, *apps;
+    JBOListController **slot = applications ? &apps : &plugins;
+    if (!*slot) { *slot=[self new]; (*slot).applications=applications; }
+    return *slot;
+}
+
++ (void)jboScheduleWarmUpForSize:(CGSize)size {
+    if (size.width < 1 || size.height < 1) return;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.45 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        JBOListController *plugins=[self sharedPageForApplications:NO];
+        [plugins jboWarmWithSize:size];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            JBOListController *apps=[self sharedPageForApplications:YES];
+            [apps jboWarmWithSize:size];
+        });
+    });
+}
+
+- (void)jboWarmWithSize:(CGSize)size {
+    if (size.width < 1 || size.height < 1) return;
+    [self loadViewIfNeeded];
+    CGRect frame=CGRectMake(0,0,size.width,size.height);
+    if (!CGRectEqualToRect(self.view.frame, frame)) self.view.frame=frame;
+    [self.jboTable layoutIfNeeded];
+    self.jboNeedsReload=NO;
+}
+
+- (void)jboResetForPresentation {
+    if (self.jboSearch.isActive) self.jboSearch.active=NO;
+    self.jboQuery=nil;
+    if (self.isEditing) [self setEditing:NO animated:NO];
+    if (self.jboBuiltRevision != self.jboCatalog.revision || !self.jboVisibleItems.count)
+        [self jboRebuildVisibleItems];
+    [self.jboUpdateChrome];
+    CGFloat top=-self.jboTable.adjustedContentInset.top;
+    if (self.jboTable.contentOffset.y < top - 1) [self.jboTable setContentOffset:CGPointMake(0, top) animated:NO];
+}
+
 - (JBOStore *)jboStore { return self.applications ? [JBOStore applicationStore] : [JBOStore sharedStore]; }
 - (JBOCatalog *)jboCatalog { return self.applications ? [JBOCatalog applicationCatalog] : [JBOCatalog sharedCatalog]; }
 
@@ -299,6 +339,7 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
 - (void)jboRebuildVisibleItems {
     JBOStore *store=self.jboStore;
     NSArray<JBOItem *> *items=[store orderedItems:self.jboCatalog.items favoritesOnly:!self.jboShowingAll];
+    self.jboBuiltRevision=self.jboCatalog.revision;
     self.jboVisibleItems=[NSMutableArray array];
     NSString *query=JBOUITrim(self.jboQuery);
     for (JBOItem *item in items) {
@@ -369,9 +410,8 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
 
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
-    // Reload only after the push animation settles; a full reload here is what made
-    // the first frame of the list stutter.
-    self.jboNeedsReload = YES;
+    // A warmed page already holds live rows; only a cold page needs the deferred fill.
+    if (!self.jboItemsLoaded) self.jboNeedsReload = YES;
 }
 
 - (void)dealloc {
