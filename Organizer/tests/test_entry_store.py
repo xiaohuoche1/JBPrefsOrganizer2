@@ -125,6 +125,7 @@ static BOOL assetUnavailable;
 @property(nonatomic, copy) NSString *key;
 @property(nonatomic, copy) NSString *originalName;
 @property(nonatomic, strong) UIImage *originalIcon;
+- (UIImage *)jboCachedOriginalIcon;
 @end
 // The actual @implementation JBOItem is in the extracted production span.
 NSString *const JBOStoreDidChangeNotification=@"JBOStoreDidChangeNotification";
