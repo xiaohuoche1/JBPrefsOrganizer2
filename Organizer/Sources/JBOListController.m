@@ -90,6 +90,61 @@ static NSCache *JBOTileCache(void) {
 }
 @end
 
+/// Soft gradient behind the grouped table so the translucent header panel has depth.
+@interface JBOListBackdropView : UIView
+@property (nonatomic) BOOL applications;
+@end
+
+@implementation JBOListBackdropView {
+    CAGradientLayer *_base;
+    CAGradientLayer *_glow;
+}
+- (instancetype)initWithFrame:(CGRect)frame {
+    if ((self = [super initWithFrame:frame])) {
+        self.userInteractionEnabled = NO;
+        self.clipsToBounds = YES;
+        _base = [CAGradientLayer layer];
+        _base.startPoint = CGPointMake(0, 0);
+        _base.endPoint = CGPointMake(1, 1);
+        [self.layer addSublayer:_base];
+        _glow = [CAGradientLayer layer];
+        _glow.type = kCAGradientLayerRadial;
+        _glow.startPoint = CGPointMake(0.5, 0.5);
+        _glow.endPoint = CGPointMake(1, 1);
+        [self.layer addSublayer:_glow];
+        [self jboApplyColors];
+    }
+    return self;
+}
+- (void)setApplications:(BOOL)applications {
+    _applications = applications;
+    [self jboApplyColors];
+}
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    _base.frame = self.bounds;
+    CGFloat w = self.bounds.size.width, h = self.bounds.size.height;
+    _glow.frame = CGRectMake(-w * 0.35, -h * 0.35, w * 1.5, h * 1.0);
+}
+- (void)traitCollectionDidChange:(UITraitCollection *)previous {
+    [super traitCollectionDidChange:previous];
+    if (previous.userInterfaceStyle != self.traitCollection.userInterfaceStyle) [self jboApplyColors];
+}
+- (void)jboApplyColors {
+    BOOL dark = self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark;
+    UIColor *accent = JBOListAccent(self.applications);
+    _base.colors = dark
+        ? @[(id)[UIColor colorWithRed:0.05 green:0.05 blue:0.09 alpha:1].CGColor,
+            (id)[UIColor colorWithRed:0.03 green:0.04 blue:0.07 alpha:1].CGColor]
+        : @[(id)[UIColor colorWithRed:0.96 green:0.96 blue:1 alpha:1].CGColor,
+            (id)[UIColor colorWithRed:0.96 green:0.97 blue:1 alpha:1].CGColor];
+    _base.locations = @[@0, @1];
+    _glow.colors = @[(id)[accent colorWithAlphaComponent:(dark ? 0.26 : 0.16)].CGColor,
+                     (id)[UIColor clearColor].CGColor];
+    _glow.locations = @[@0, @1];
+}
+@end
+
 static void JBOUIReportError(UIViewController *host, NSString *message) {
     dispatch_async(dispatch_get_main_queue(), ^{
         UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"未能保存"
@@ -151,8 +206,11 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
     self.jboTableView.dataSource=self; self.jboTableView.delegate=self;
     self.jboTableView.rowHeight=UITableViewAutomaticDimension;
     self.jboTableView.estimatedRowHeight=56;
-    self.jboTableView.backgroundColor=UIColor.systemGroupedBackgroundColor;
-    self.jboTableView.tintColor=UIColor.systemIndigoColor;
+    self.jboTableView.backgroundColor=UIColor.clearColor;
+    JBOListBackdropView *backdrop=[[JBOListBackdropView alloc] initWithFrame:UIScreen.mainScreen.bounds];
+    backdrop.applications=self.applications;
+    self.jboTableView.backgroundView=backdrop;
+    self.jboTableView.tintColor=JBOListAccent(self.applications);
     self.jboTableView.sectionHeaderTopPadding=8;
     self.view=self.jboTableView;
 }
@@ -280,7 +338,7 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
         JBOJBPath(@"/Library/Application Support/JBOOrganizer/icon@3x.png")]];
     if (!self.jboOverviewIcon.image) self.jboOverviewIcon.image = [UIImage systemImageNamed:@"square.grid.2x2.fill"];
     self.jboOverviewIcon.contentMode = UIViewContentModeScaleAspectFit;
-    self.jboOverviewIcon.tintColor = UIColor.systemIndigoColor;
+    self.jboOverviewIcon.tintColor = JBOListAccent(self.applications);
     self.jboOverviewIcon.layer.cornerRadius = 10;
     self.jboOverviewIcon.layer.cornerCurve = kCACornerCurveContinuous;
     self.jboOverviewIcon.clipsToBounds = YES;
@@ -542,6 +600,8 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
     star.itemKey = item.key;
     BOOL favorite = [self.jboStore isFavorite:item.key];
     [star setImage:[UIImage systemImageNamed:favorite ? @"star.fill" : @"star"] forState:UIControlStateNormal];
+    [star setPreferredSymbolConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:19
+        weight:UIImageSymbolWeightSemibold] forImageInState:UIControlStateNormal];
     star.tintColor = favorite ? JBOListAccent(self.applications) : UIColor.secondaryLabelColor;
     star.accessibilityLabel = [NSString stringWithFormat:@"%@，%@", [self jboNameForItem:item], favorite ? @"取消常用" : @"加入常用"];
     [star addTarget:self action:@selector(jboFavoriteTapped:) forControlEvents:UIControlEventTouchUpInside];

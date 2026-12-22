@@ -159,6 +159,7 @@ typedef NS_ENUM(NSInteger, JBOGlassEdge) {
 @property(nonatomic,strong) UILabel *pillLabel;
 @property(nonatomic,strong) UIImageView *chevronView;
 @property(nonatomic,strong) UIView *divider;
+@property(nonatomic) CGFloat iconSide;
 @end
 
 @implementation JBOGlassCell
@@ -212,7 +213,8 @@ typedef NS_ENUM(NSInteger, JBOGlassEdge) {
     CGFloat h=self.contentView.bounds.size.height;
     _card.frame=CGRectMake(16, 0, MAX(0, w-32), h);
     CGFloat pad=16;
-    CGFloat iconSide=MIN(38, MAX(0, h-26));
+    CGFloat preferred=self.iconSide > 0 ? self.iconSide : 38;
+    CGFloat iconSide=MIN(preferred, MAX(0, h-24));
     _iconView.frame=CGRectMake(pad, (h-iconSide)/2.0, iconSide, iconSide);
     _iconView.layer.cornerRadius=JBOClampedRadius(iconSide*0.28, _iconView.bounds.size);
     CGFloat textX=pad;
@@ -239,9 +241,13 @@ typedef NS_ENUM(NSInteger, JBOGlassEdge) {
         _pillLabel.frame=CGRectZero;
     }
     CGFloat textW=MAX(0, CGRectGetMaxX(_card.bounds)-textX-pad-right);
+    CGFloat titleH=ceil(_titleLabel.font.lineHeight);
+    CGFloat subH=ceil(_subtitleLabel.font.lineHeight);
     if (_subtitleLabel.text.length) {
-        _titleLabel.frame=CGRectMake(textX, h/2.0-20, textW, 22);
-        _subtitleLabel.frame=CGRectMake(textX, h/2.0+3, textW, 17);
+        CGFloat block=titleH+2+subH;
+        CGFloat top=MAX(0, (h-block)/2.0);
+        _titleLabel.frame=CGRectMake(textX, top, textW, titleH);
+        _subtitleLabel.frame=CGRectMake(textX, top+titleH+2, textW, subH);
     } else {
         _titleLabel.frame=CGRectMake(textX, 0, textW, h);
         _subtitleLabel.frame=CGRectZero;
@@ -293,9 +299,15 @@ typedef NS_ENUM(NSInteger, JBOGlassEdge) {
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)table { return 3; }
 - (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section { return section==1 ? 3 : 1; }
 - (CGFloat)tableView:(UITableView *)table heightForRowAtIndexPath:(NSIndexPath *)path {
-    if (path.section==0) return 122;
-    if (path.section==1) return 68;
-    return 58;
+    UIFont *body=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+    UIFont *foot=[UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+    if (path.section==0) {
+        UIFont *title=[UIFont preferredFontForTextStyle:UIFontTextStyleTitle2];
+        CGFloat text=ceil(title.lineHeight)+2+ceil(foot.lineHeight)+32;
+        return MAX(122, MAX(text, 52+40));
+    }
+    if (path.section==1) return MAX(68, ceil(body.lineHeight)+ceil(foot.lineHeight)+26);
+    return MAX(58, ceil(body.lineHeight)+30);
 }
 - (CGFloat)tableView:(UITableView *)table heightForHeaderInSection:(NSInteger)section { return section==0 ? 8 : 16; }
 - (UIView *)tableView:(UITableView *)table viewForHeaderInSection:(NSInteger)section { return [[UIView alloc] initWithFrame:CGRectZero]; }
@@ -313,6 +325,7 @@ typedef NS_ENUM(NSInteger, JBOGlassEdge) {
     JBOGlassCell *cell=[table dequeueReusableCellWithIdentifier:identifier];
     if (!cell) cell=[[JBOGlassCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:identifier];
     cell.card.edge=edge;
+    cell.iconSide=0;
     cell.iconView.image=nil; cell.iconView.hidden=NO;
     cell.titleLabel.text=nil; cell.subtitleLabel.text=nil; cell.pillLabel.text=nil;
     cell.titleLabel.textColor=UIColor.labelColor;
@@ -335,9 +348,10 @@ typedef NS_ENUM(NSInteger, JBOGlassEdge) {
         JBOGlassCell *cell=[self jboCellForTable:table edge:JBOGlassEdgeSingle];
         cell.titleLabel.text=@"季伯归类";
         cell.titleLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleTitle2];
-        cell.subtitleLabel.text=@"让设置井然有序 · 2.0.10";
+        cell.subtitleLabel.text=@"让设置井然有序 · 2.0.11";
         cell.iconView.image=[self jboAsset:@"PackageIcon@3x.png" side:52];
         cell.iconView.layer.cornerRadius=JBOClampedRadius(14, CGSizeMake(52,52));
+        cell.iconSide=52;
         cell.pillLabel.text=[self jboMasterOn] ? @"运行中" : @"已关闭";
         cell.pillLabel.textColor=[self jboMasterOn] ? UIColor.systemGreenColor : UIColor.secondaryLabelColor;
         return cell;
@@ -346,7 +360,7 @@ typedef NS_ENUM(NSInteger, JBOGlassEdge) {
         JBOGlassCell *cell=[self jboCellForTable:table edge:JBOGlassEdgeSingle];
         cell.titleLabel.text=@"版本";
         cell.subtitleLabel.text=nil;
-        cell.pillLabel.text=@"2.0.10";
+        cell.pillLabel.text=@"2.0.11";
         cell.pillLabel.textColor=UIColor.secondaryLabelColor;
         cell.chevronView.image=[UIImage systemImageNamed:@"chevron.right"];
         cell.selectionStyle=UITableViewCellSelectionStyleDefault;
@@ -361,12 +375,15 @@ typedef NS_ENUM(NSInteger, JBOGlassEdge) {
     cell.divider.hidden=path.row==2;
     if (kind==JBOControlMaster) {
         cell.iconView.image=[self jboAsset:@"PackageIcon@3x.png" side:36];
+        cell.iconSide=36;
         cell.subtitleLabel.text=controls.masterEnabled ? @"关闭后恢复原生设置入口" : @"已关闭，分项状态保留";
     } else if (kind==JBOControlPlugins) {
         cell.iconView.image=[self jboAsset:@"Plugins@3x.png" side:36];
+        cell.iconSide=36;
         cell.subtitleLabel.text=controls.masterEnabled ? @"插件设置入口的归类" : @"总开关已关闭，保留此项选择";
     } else {
         cell.iconView.image=[self jboAsset:@"Apps@3x.png" side:36];
+        cell.iconSide=36;
         cell.subtitleLabel.text=controls.masterEnabled ? @"用户应用设置入口的归类" : @"总开关已关闭，保留此项选择";
     }
     if (kind!=JBOControlMaster && !controls.masterEnabled) cell.titleLabel.textColor=UIColor.secondaryLabelColor;
