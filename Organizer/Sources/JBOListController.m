@@ -257,10 +257,14 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
 
 @implementation JBOListController
 + (instancetype)sharedPageForApplications:(BOOL)applications {
-    static JBOListController *plugins, *apps;
-    JBOListController **slot = applications ? &apps : &plugins;
-    if (!*slot) { *slot=[self new]; (*slot).applications=applications; }
-    return *slot;
+    if (applications) {
+        static JBOListController *apps;
+        if (!apps) { apps=[self new]; apps.applications=YES; }
+        return apps;
+    }
+    static JBOListController *plugins;
+    if (!plugins) plugins=[self new];
+    return plugins;
 }
 
 + (void)jboScheduleWarmUpForSize:(CGSize)size {
@@ -290,7 +294,7 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
     if (self.isEditing) [self setEditing:NO animated:NO];
     if (self.jboBuiltRevision != self.jboCatalog.revision || !self.jboVisibleItems.count)
         [self jboRebuildVisibleItems];
-    [self.jboUpdateChrome];
+    [self jboUpdateChrome];
     CGFloat top=-self.jboTable.adjustedContentInset.top;
     if (self.jboTable.contentOffset.y < top - 1) [self.jboTable setContentOffset:CGPointMake(0, top) animated:NO];
 }
