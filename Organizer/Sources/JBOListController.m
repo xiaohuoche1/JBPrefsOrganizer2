@@ -157,10 +157,14 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
 /// for a cached image first and the miss is filled in on the main run loop in small
 /// steps. The old code rendered every visible icon inside cellForRow, which is what
 /// kept the list blank for about a second after the push animation ended.
+@protocol JBOIconObserver <NSObject>
+- (void)jboIconDidLoadForKey:(NSString *)key;
+@end
+
 @interface JBOIconLoader : NSObject
 + (instancetype)sharedLoader;
 - (UIImage *)iconForItem:(JBOItem *)item store:(JBOStore *)store placeholder:(NSString *)symbol;
-- (void)observeController:(id)controller;
+- (void)observeController:(id<JBOIconObserver>)controller;
 @end
 
 @interface JBOIconLoader ()
@@ -168,7 +172,7 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
 @property (nonatomic, strong) NSMutableDictionary<NSString *, NSNumber *> *stamps;
 @property (nonatomic, strong) NSMutableArray<JBOItem *> *queue;
 @property (nonatomic) BOOL pumping;
-@property (nonatomic, weak) id observer;
+@property (nonatomic, weak) id<JBOIconObserver> observer;
 @end
 
 @implementation JBOIconLoader
@@ -191,7 +195,7 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
     [self pump];
     return [UIImage systemImageNamed:symbol];
 }
-- (void)observeController:(id)controller { if (controller) self.observer = controller; }
+- (void)observeController:(id<JBOIconObserver>)controller { if (controller) self.observer = controller; }
 - (void)pump {
     if (self.pumping || !self.queue.count) return;
     self.pumping = YES;
@@ -205,9 +209,8 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
         UIImage *image = item.originalIcon;
         if (!image) continue;
         self.cache[item.key] = image; self.stamps[item.key] = @0;
-        id observer = self.observer;
-        if ([observer respondsToSelector:@selector(jboIconDidLoadForKey:)])
-            [observer jboIconDidLoadForKey:item.key];
+        id<JBOIconObserver> observer = self.observer;
+        [observer jboIconDidLoadForKey:item.key];
     }
     if (self.queue.count) dispatch_async(dispatch_get_main_queue(), ^{ [self pumpStep]; });
     else self.pumping = NO;
@@ -228,7 +231,8 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
 @implementation JBOFavoriteAccessory
 @end
 
-@interface JBOListController () <UITableViewDataSource, UITableViewDelegate, UISearchResultsUpdating, UISearchControllerDelegate>
+@interface JBOListController () <UITableViewDataSource, UITableViewDelegate, UISearchControllerDelegate,
+    UISearchResultsUpdating, JBOIconObserver>
 @property (nonatomic, strong) UITableView *jboTableView;
 @property (nonatomic, strong) UISegmentedControl *jboModes;
 @property (nonatomic, strong) UISearchController *jboSearch;

@@ -32,6 +32,7 @@ static NSString *JBOHash(NSString *text) {
     return s;
 }
 @implementation JBOItem
+- (UIImage *)jboCachedOriginalIcon { return self.originalIcon; }
 @end
 
 static NSArray<NSString *> *JBOUniqueStrings(id value) {
@@ -368,9 +369,6 @@ static UIImage *JBOReadOriginalIcon(PSSpecifier *s) {
 @end
 @interface JBOApplicationItem : JBOItem
 @property(nonatomic,copy) NSString *appID;
-@end
-@implementation JBOItem (JBOCachedIcon)
-- (UIImage *)jboCachedOriginalIcon { return self.originalIcon; }
 @end
 @implementation JBOApplicationItem
 - (UIImage *)jboCachedOriginalIcon { return [super originalIcon]; }
