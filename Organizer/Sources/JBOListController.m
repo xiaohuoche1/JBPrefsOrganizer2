@@ -184,6 +184,7 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
 @property (nonatomic, copy) NSString *jboQuery;
 @property (nonatomic) BOOL jboShowingAll;
 @property (nonatomic) BOOL jboNeedsReload;
+@property (nonatomic) BOOL jboItemsLoaded;
 @property (nonatomic) BOOL jboReloadScheduled;
 @property (nonatomic, copy) void (^jboPendingPresentation)(void);
 @end
@@ -278,7 +279,9 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
     self.jboMoreButton.accessibilityLabel = @"更多操作";
     self.navigationItem.rightBarButtonItems = @[self.jboEditButton, self.jboMoreButton];
     [self jboConfigureHeader];
-    [self jboRebuildVisibleItems];
+    // Nothing is built into rows until the push animation is over: filling 100+ rows
+    // inside viewDidLoad delayed the very first frame of the transition.
+    self.jboNeedsReload = YES;
     NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
     [center addObserver:self selector:@selector(jboModelChanged:) name:JBOCatalogDidChangeNotification object:self.jboCatalog];
     [center addObserver:self selector:@selector(jboModelChanged:) name:JBOStoreDidChangeNotification object:self.jboStore];
@@ -352,6 +355,10 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
 
 - (void)viewDidAppear:(BOOL)animated {
     [super viewDidAppear:animated];
+    if (!self.jboItemsLoaded) {
+        self.jboItemsLoaded = YES;
+        [self jboRebuildVisibleItems];
+    }
     if (self.jboNeedsReload) [self jboRequestReload];
 }
 
@@ -466,6 +473,7 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
 }
 
 - (void)jboUpdateEmptyState {
+    if (!self.jboItemsLoaded) return;
     UITableView *table = [self jboTable];
     if (self.jboVisibleItems.count) { table.backgroundView = nil; return; }
     NSString *title;
