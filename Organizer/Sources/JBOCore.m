@@ -551,6 +551,8 @@ static NSArray<NSDictionary *> *JBORegistrations(void) {
 }
 - (BOOL)refreshRootSpecifiersData:(NSArray *)specifiers owner:(PSListController *)owner {
     if (!NSThread.isMainThread || ![specifiers isKindOfClass:NSArray.class] || !owner) return NO;
+    // Nothing moved since the last scan: stay in the data and do no work at all.
+    if (self.rootOwner==owner && self.rootSnapshot && [self.rootSnapshot isEqualToArray:specifiers]) return NO;
     JBOCatalog *applications=[JBOCatalog applicationCatalog];
     NSUInteger before=self.concealedSignature*31u+applications.concealedSignature;
     self.quietPublish=YES; applications.quietPublish=YES;

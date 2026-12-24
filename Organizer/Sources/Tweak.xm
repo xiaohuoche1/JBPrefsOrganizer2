@@ -539,7 +539,9 @@ static BOOL JBOConcealsRootRow(PSListController *root, NSIndexPath *path) {
 - (NSMutableArray *)specifiers {
     NSMutableArray *specs=%orig;
     // No removal, insertion, sorting, setter or reload of the root specifiers here.
-    if (NSThread.isMainThread) {
+    // A child page on top means another controller owns the screen: stay completely
+    // out of the way, so a resume from background never perturbs that stack.
+    if (NSThread.isMainThread && JBOCatalogRootVisible((PSListController *)self)) {
         JBORecordPlacement(self,specs);
         [[JBOCatalog sharedCatalog] receiveRootSpecifiers:specs owner:(PSListController *)self];
     }
@@ -668,6 +670,17 @@ static BOOL JBOConcealsRootRow(PSListController *root, NSIndexPath *path) {
         BOOL supported=(v.majorVersion==15 || v.majorVersion==16 || (v.majorVersion==17 && (v.minorVersion<3 || (v.minorVersion==3 && v.patchVersion<=1))));
         Class root=NSClassFromString(@"PSUIPrefsListController");
         if (supported && root && [root isSubclassOfClass:PSListController.class]) {
+            // Diagnostics: a resumed Settings that was killed and relaunched looks exactly
+            // like a pop to the first page, so count process starts and note the stack.
+            JBODiagBumpBoot();
+            [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidBecomeActiveNotification object:nil
+                queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+                    UIViewController *top=UIApplication.sharedApplication.keyWindow.rootViewController;
+                    NSInteger depth=-1;
+                    if ([top isKindOfClass:UINavigationController.class])
+                        depth=(NSInteger)((UINavigationController *)top).viewControllers.count;
+                    JBODiagNoteActive(depth);
+                }];
             if (class_getInstanceMethod(PSListController.class,NSSelectorFromString(@"specifiersFromEntry:sourcePreferenceLoaderBundlePath:title:"))) { %init(JBONativeIdentity); }
             %init(JBOSettingsRoot);
         }

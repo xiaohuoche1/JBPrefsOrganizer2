@@ -29,6 +29,55 @@ static BOOL JBOControlsReadBoolean(id value)
     return number.boolValue;
 }
 
+static NSDictionary *JBODiagRead(void)
+{
+    NSData *data = [NSData dataWithContentsOfFile:JBODiagPath()];
+    id plist = data ? [NSPropertyListSerialization propertyListWithData:data
+                                                               options:NSPropertyListImmutable
+                                                                format:NULL
+                                                                 error:NULL] : nil;
+    return [plist isKindOfClass:[NSDictionary class]] ? plist : @{};
+}
+
+static void JBODiagWrite(NSDictionary *values)
+{
+    NSString *path = JBODiagPath();
+    [NSFileManager.defaultManager createDirectoryAtPath:[path stringByDeletingLastPathComponent]
+                           withIntermediateDirectories:YES attributes:nil error:NULL];
+    NSData *data = [NSPropertyListSerialization dataWithPropertyList:(values ?: @{})
+                                                              format:NSPropertyListBinaryFormat_v1_0
+                                                             options:0
+                                                               error:NULL];
+    if (data) [data writeToFile:path atomically:YES];
+}
+
+extern NSString *JBODiagPath(void)
+{
+    return [[JBOControlsDefaultPath() stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"Diag.plist"];
+}
+
+extern NSDictionary *JBODiagValues(void)
+{
+    return JBODiagRead();
+}
+
+extern void JBODiagBumpBoot(void)
+{
+    NSMutableDictionary *values = [JBODiagRead() mutableCopy] ?: [NSMutableDictionary dictionary];
+    values[@"boots"] = @([values[@"boots"] integerValue] + 1);
+    values[@"lastBoot"] = [NSDate date];
+    JBODiagWrite(values);
+}
+
+extern void JBODiagNoteActive(NSInteger depth)
+{
+    NSMutableDictionary *values = [JBODiagRead() mutableCopy] ?: [NSMutableDictionary dictionary];
+    values[@"actives"] = @([values[@"actives"] integerValue] + 1);
+    values[@"lastActive"] = [NSDate date];
+    values[@"lastDepth"] = @(depth);
+    JBODiagWrite(values);
+}
+
 @interface JBOControls ()
 
 // Intentionally private; tests may redeclare this selector in a testing category.

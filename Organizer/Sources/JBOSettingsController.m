@@ -291,7 +291,7 @@ typedef NS_ENUM(NSInteger, JBOGlassEdge) {
     });
 }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)table { return 3; }
-- (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section { return section==1 ? 3 : 1; }
+- (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section { return section==1 ? 3 : (section==2 ? 2 : 1); }
 - (CGFloat)tableView:(UITableView *)table heightForRowAtIndexPath:(NSIndexPath *)path {
     if (path.section==0) return 122;
     if (path.section==1) return 68;
@@ -335,7 +335,7 @@ typedef NS_ENUM(NSInteger, JBOGlassEdge) {
         JBOGlassCell *cell=[self jboCellForTable:table edge:JBOGlassEdgeSingle];
         cell.titleLabel.text=@"季伯归类";
         cell.titleLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleTitle2];
-        cell.subtitleLabel.text=@"让设置井然有序 · 2.0.17";
+        cell.subtitleLabel.text=@"让设置井然有序 · 2.0.18";
         cell.iconView.image=[self jboAsset:@"PackageIcon@3x.png" side:52];
         cell.iconView.layer.cornerRadius=JBOClampedRadius(14, CGSizeMake(52,52));
         cell.pillLabel.text=[self jboMasterOn] ? @"运行中" : @"已关闭";
@@ -343,12 +343,23 @@ typedef NS_ENUM(NSInteger, JBOGlassEdge) {
         return cell;
     }
     if (path.section==2) {
-        JBOGlassCell *cell=[self jboCellForTable:table edge:JBOGlassEdgeSingle];
+        if (path.row==1) {
+            JBOGlassCell *cell=[self jboCellForTable:table edge:JBOGlassEdgeBottom];
+            NSDictionary *diag=JBODiagValues();
+            cell.titleLabel.text=@"诊断";
+            cell.subtitleLabel.text=[NSString stringWithFormat:@"设置进程启动 %ld 次 · 回前台 %ld 次 · 栈 %ld",
+                (long)[diag[@"boots"] integerValue],(long)[diag[@"actives"] integerValue],(long)[diag[@"lastDepth"] integerValue]];
+            cell.pillLabel.text=nil;
+            cell.selectionStyle=UITableViewCellSelectionStyleNone;
+            return cell;
+        }
+        JBOGlassCell *cell=[self jboCellForTable:table edge:JBOGlassEdgeTop];
         cell.titleLabel.text=@"版本";
         cell.subtitleLabel.text=nil;
-        cell.pillLabel.text=@"2.0.17";
+        cell.pillLabel.text=@"2.0.18";
         cell.pillLabel.textColor=UIColor.secondaryLabelColor;
         cell.chevronView.image=[UIImage systemImageNamed:@"chevron.right"];
+        cell.divider.hidden=NO;
         cell.selectionStyle=UITableViewCellSelectionStyleDefault;
         return cell;
     }
@@ -379,7 +390,7 @@ typedef NS_ENUM(NSInteger, JBOGlassEdge) {
 }
 - (void)tableView:(UITableView *)table didSelectRowAtIndexPath:(NSIndexPath *)path {
     [table deselectRowAtIndexPath:path animated:YES];
-    if (path.section!=2) return;
+    if (path.section!=2 || path.row!=0) return;
     NSURL *url=[NSURL URLWithString:@"https://github.com/xiaohuoche1/JBPrefsOrganizer2/releases"];
     if (url) [UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];
 }
