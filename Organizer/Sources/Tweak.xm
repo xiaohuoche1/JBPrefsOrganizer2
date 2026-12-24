@@ -243,6 +243,7 @@ static UITableView *JBORootTable(PSListController *root) {
 @property(nonatomic) BOOL controlsReloadScheduled;
 @property(nonatomic) NSUInteger pluginsRevision;
 @property(nonatomic) NSUInteger applicationsRevision;
+@property(nonatomic) NSUInteger concealedSignature;
 @end
 @implementation JBOPlacementState
 @end
@@ -377,9 +378,40 @@ static BOOL JBOCatalogReloadNeeded(JBOPlacementState *state) {
         state.pluginsRevision!=JBOCatalog.sharedCatalog.revision ||
         state.applicationsRevision!=JBOCatalog.applicationCatalog.revision;
 }
+// Settings root counts as frontmost only when nothing covers it: a child page or any
+// presented controller means a refresh must stay in the data and touch no UIKit state.
 static BOOL JBOCatalogRootVisible(PSListController *root) {
-    return root.isViewLoaded && root.view.window &&
-        (!root.navigationController || root.navigationController.topViewController==root);
+    if (!root.isViewLoaded || !root.view.window || root.view.window.hidden) return NO;
+    UINavigationController *nav=root.navigationController;
+    if (nav) return nav.topViewController==root && !nav.presentedViewController;
+    return root.presentedViewController==nil;
+}
+// Identity of the rows the current grouping hides. Refresh paths re-render only when
+// this set changes; a same-set refresh stays in the data by design.
+static NSUInteger JBOCatalogConcealedSignature(void) {
+    JBOControls *controls=JBOControls.sharedControls;
+    NSUInteger digest=0,rows=0;
+    if (controls.effectivePluginsEnabled) {
+        for (JBOItem *item in JBOCatalog.sharedCatalog.items) {
+            if (!item.key.length || !item.specifier || !item.nativeOwner) continue;
+            digest=digest*31u+(NSUInteger)item.key.hash; rows++;
+        }
+    }
+    if (controls.effectiveApplicationsEnabled) {
+        for (JBOItem *item in JBOCatalog.applicationCatalog.items) {
+            if (!item.key.length || !item.specifier || !item.nativeOwner) continue;
+            digest=digest*31u+(NSUInteger)item.key.hash; rows++;
+        }
+    }
+    return digest*31u+rows;
+}
+// Grouping changes what is hidden, never where the user is.
+static void JBOClampScrollOffset(UITableView *t,CGPoint offset) {
+    CGFloat top=-t.adjustedContentInset.top;
+    CGFloat bottom=MAX(top,t.contentSize.height-t.bounds.size.height+t.adjustedContentInset.bottom);
+    if (offset.y<top) offset.y=top;
+    if (offset.y>bottom) offset.y=bottom;
+    [t setContentOffset:offset animated:NO];
 }
 static void JBOInstallEntryFooter(PSListController *, BOOL);
 static void JBOQueueControlsReload(PSListController *root,UITableView *table,JBOPlacementState *state) {
@@ -398,6 +430,9 @@ static void JBOQueueControlsReload(PSListController *root,UITableView *table,JBO
         state.controlsRevision=JBOControls.sharedControls.revision;
         state.pluginsRevision=JBOCatalog.sharedCatalog.revision;
         state.applicationsRevision=JBOCatalog.applicationCatalog.revision;
+        NSUInteger signature=JBOCatalogConcealedSignature();
+        BOOL membership=signature!=state.concealedSignature;
+        state.concealedSignature=signature;
         JBOSetContact(state.card,NO);
         [state.card removeFromSuperview];
         if ([t.tableHeaderView isKindOfClass:JBOSectionFooter.class])
@@ -405,8 +440,18 @@ static void JBOQueueControlsReload(PSListController *root,UITableView *table,JBO
         state.lastHeight=0; state.nativeHeight=0;
         state.dirty=JBOHasActiveCategories(); state.attempted=NO; state.retries=0;
         state.updating=YES;
-        @try { [UIView performWithoutAnimation:^{ [t reloadData]; }]; }
-        @finally { state.updating=NO; }
+        @try {
+            if (membership) {
+                // Rows to hide actually changed: rebuild the rows, then restore the scroll
+                // position so the page never jumps back to its first screen.
+                CGPoint offset=t.contentOffset;
+                [UIView performWithoutAnimation:^{ [t reloadData]; }];
+                JBOClampScrollOffset(t,offset);
+            } else {
+                // Same hidden set: a metrics refresh is enough, the rows stay put.
+                [UIView performWithoutAnimation:^{ [t beginUpdates]; [t endUpdates]; }];
+            }
+        } @finally { state.updating=NO; }
         JBOInstallEntryFooter(host,YES);
     });
 }
@@ -572,7 +617,9 @@ static BOOL JBOConcealsRootRow(PSListController *root, NSIndexPath *path) {
 }
 - (void)viewDidAppear:(BOOL)animated {
     %orig;
-    [[JBOCatalog sharedCatalog] receiveRootSpecifiers:[(PSListController *)self specifiers] owner:(PSListController *)self];
+    // Coming back from a child page or another app refreshes data only: the root table
+    // is not rebuilt and the navigation stack is never touched.
+    [[JBOCatalog sharedCatalog] refreshRootSpecifiersData:[(PSListController *)self specifiers] owner:(PSListController *)self];
     [JBOGetCatalogMonitor((PSListController *)self) start];
     JBOInstallEntryFooter((PSListController *)self,NO);
 }

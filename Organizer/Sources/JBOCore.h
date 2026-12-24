@@ -28,6 +28,10 @@ FOUNDATION_EXPORT BOOL JBOIsControlsSpecifier(PSSpecifier *specifier);
 - (void)receiveRootSpecifiers:(NSArray *)specifiers owner:(PSListController *)owner;
 // Force identity revalidation even when native array/object identities did not change.
 - (void)revalidateRootSpecifiers:(NSArray *)specifiers owner:(PSListController *)owner;
+// Data-only refresh: rebuilds the catalog from the native array and never asks a UIKit
+// layer to rebuild. Returns YES only when the grouped membership actually changed, the
+// single case that still needs a re-render.
+- (BOOL)refreshRootSpecifiersData:(NSArray *)specifiers owner:(PSListController *)owner;
 // Delegate-safe observation only; classification and reload happen asynchronously.
 - (void)observeNativeSpecifier:(PSSpecifier *)specifier owner:(PSListController *)owner;
 @property(nonatomic, readonly) NSUInteger revision;

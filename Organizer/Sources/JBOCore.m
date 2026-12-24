@@ -268,6 +268,11 @@ static NSString *JBOApplicationID(PSSpecifier *spec) {
 }
 @interface JBOCatalog ()
 - (void)publishItems:(NSArray<JBOItem *> *)newItems;
+- (void)publishItems:(NSArray<JBOItem *> *)newItems notify:(BOOL)notify;
+- (NSUInteger)concealedSignature;
+// Set while a plain data refresh runs: items are replaced but no revision bump or
+// change notification escapes, so no page rebuilds its table or navigation.
+@property(nonatomic) BOOL quietPublish;
 @property(nonatomic, copy) NSArray *rootSnapshot;
 @property(nonatomic, weak) PSListController *rootOwner;
 @property(nonatomic, copy) NSArray<JBOItem *> *catalogItems;
@@ -544,13 +549,40 @@ static NSArray<NSDictionary *> *JBORegistrations(void) {
     [[JBOCatalog applicationCatalog] publishItems:apps];
     [self publishItems:newItems];
 }
-- (void)publishItems:(NSArray<JBOItem *> *)newItems {
+- (BOOL)refreshRootSpecifiersData:(NSArray *)specifiers owner:(PSListController *)owner {
+    if (!NSThread.isMainThread || ![specifiers isKindOfClass:NSArray.class] || !owner) return NO;
+    JBOCatalog *applications=[JBOCatalog applicationCatalog];
+    NSUInteger before=self.concealedSignature*31u+applications.concealedSignature;
+    self.quietPublish=YES; applications.quietPublish=YES;
+    @try { [self revalidateRootSpecifiers:specifiers owner:owner]; }
+    @finally { self.quietPublish=NO; applications.quietPublish=NO; }
+    if (self.concealedSignature*31u+applications.concealedSignature==before) return NO;
+    // Membership changed, so the visible grouping changed too: this is the only refresh
+    // allowed to wake observers. Nothing here rebuilds a navigation stack.
+    self.revision++; applications.revision++;
+    NSNotificationCenter *center=NSNotificationCenter.defaultCenter;
+    [center postNotificationName:JBOCatalogDidChangeNotification object:self];
+    [center postNotificationName:JBOCatalogDidChangeNotification object:applications];
+    return YES;
+}
+- (void)publishItems:(NSArray<JBOItem *> *)newItems { [self publishItems:newItems notify:!self.quietPublish]; }
+- (NSUInteger)concealedSignature {
+    NSUInteger digest=0,rows=0;
+    for (JBOItem *item in self.catalogItems) {
+        if (!item.key.length || !item.specifier || !item.nativeOwner) continue;
+        digest=digest*31u+(NSUInteger)item.key.hash; rows++;
+    }
+    return digest*31u+rows;
+}
+- (void)publishItems:(NSArray<JBOItem *> *)newItems notify:(BOOL)notify {
     BOOL changed=newItems.count!=self.catalogItems.count;
     if (!changed) for (NSUInteger n=0;n<newItems.count;n++) {
         JBOItem *a=newItems[n],*b=self.catalogItems[n];
         if (a.specifier!=b.specifier || a.nativeOwner!=b.nativeOwner || ![a.key isEqual:b.key] || ![a.originalName isEqual:b.originalName]) { changed=YES; break; }
     }
     self.catalogItems=newItems;
+    // A quiet refresh stops here: new data, unchanged revision, no observers woken.
+    if (!notify) return;
     if (changed) self.revision++;
     if (changed && !self.publishScheduled) {
         self.publishScheduled=YES;

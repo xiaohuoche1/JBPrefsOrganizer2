@@ -15,7 +15,7 @@ for token in ('revalidateRootSpecifiers:', 'observedSpecifiers', 'path.length==2
  C(token in core,'catalog '+token)
 for token in ('JBOCatalogReloadNeeded','t.hasUncommittedUpdates || t.isTracking || t.isDragging || t.isDecelerating','JBOQueueControlsReload(host,t,state); return;', '[t reloadData]', '[JBOGetCatalogMonitor((PSListController *)self) start]'):
  C(token in t,'root '+token)
-for token in ('UIApplicationDidBecomeActiveNotification','[catalog revalidateRootSpecifiers:specifiers owner:root]', 'generation!=monitor.generation','!JBOCatalogRootVisible', 'table.hasUncommittedUpdates'):
+for token in ('UIApplicationDidBecomeActiveNotification','[catalog refreshRootSpecifiersData:specifiers owner:root]', 'generation!=monitor.generation','!JBOCatalogRootVisible', 'table.hasUncommittedUpdates'):
  C(token in ui,'monitor '+token)
 for token in ('reloadData','beginUpdates','revalidateRootSpecifiers:'):
  body=t.split('- (PSSpecifier *)specifierAtIndexPath:',1)[1].split('\n}',1)[0]

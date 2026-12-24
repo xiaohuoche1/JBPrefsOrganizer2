@@ -54,8 +54,9 @@
         JBOCatalog *catalog=JBOCatalog.sharedCatalog;
         NSArray *specifiers=[root specifiers];
         // Native getters can now expose application metadata without replacing
-        // either the array or its PSSpecifier instances. Force a fresh LS check.
-        [catalog revalidateRootSpecifiers:specifiers owner:root];
+        // either the array or its PSSpecifier instances. Force a fresh LS check, but
+        // keep it data-only: a scan must never rebuild the table or the navigation.
+        [catalog refreshRootSpecifiersData:specifiers owner:root];
         // Observe already-created visible rows from secondary native sources.
         for (NSIndexPath *path in table.indexPathsForVisibleRows) {
             PSSpecifier *specifier=[root specifierAtIndexPath:path];
