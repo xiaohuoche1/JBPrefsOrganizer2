@@ -1,6 +1,6 @@
 Package: com.jiboteng.prefsorganizer
 Name: 季伯归类
-Version: 2.0.18
+Version: 2.0.19
 Architecture: iphoneos-arm
 Section: Tweaks
 Depends: mobilesubstrate | ellekit, preferenceloader, firmware (>= 15.0), firmware (<< 17.3.2)
@@ -9,4 +9,4 @@ Author: 季伯腾
 Conflicts: net.angelxwind.preferenceorganizer2, com.kulinichx.preferenceorganizer2rh, com.sull.preferenceorganizer2
 Description: 设置首页双归类：插件归类、应用归类与飞行模式拼接。两套列表独立搜索、收藏、拖动排序、自定义名称及图标，点击打开原生设置。
 Homepage: https://github.com/xiaohuoche1/JBPrefsOrganizer2
-Icon: https://raw.githubusercontent.com/xiaohuoche1/JBPrefsOrganizer2/tmp/organizer-206-controls/Organizer/layout/Library/Application%20Support/JBOOrganizer/PackageIcon.png
+Icon: https://xiaohuoche1.github.io/jibo-repo/organizer-icon.png

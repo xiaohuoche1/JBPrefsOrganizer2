@@ -255,6 +255,10 @@ typedef NS_ENUM(NSInteger, JBOGlassEdge) {
 @interface JBOSettingsController () <UITableViewDataSource,UITableViewDelegate>
 @property(nonatomic,strong) UITableView *jboTable;
 @property(nonatomic) BOOL jboReloadScheduled;
+- (void)jboShowSponsor;
+- (void)jboCloseSponsor;
+- (void)jboJoinQQGroup;
+- (void)jboOpenAuthorRepo;
 @end
 
 @implementation JBOSettingsController
@@ -291,7 +295,7 @@ typedef NS_ENUM(NSInteger, JBOGlassEdge) {
     });
 }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)table { return 3; }
-- (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section { return section==1 ? 3 : (section==2 ? 2 : 1); }
+- (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section { return section==1 ? 3 : (section==2 ? 5 : 1); }
 - (CGFloat)tableView:(UITableView *)table heightForRowAtIndexPath:(NSIndexPath *)path {
     if (path.section==0) return 122;
     if (path.section==1) return 68;
@@ -335,7 +339,7 @@ typedef NS_ENUM(NSInteger, JBOGlassEdge) {
         JBOGlassCell *cell=[self jboCellForTable:table edge:JBOGlassEdgeSingle];
         cell.titleLabel.text=@"季伯归类";
         cell.titleLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleTitle2];
-        cell.subtitleLabel.text=@"让设置井然有序 · 2.0.18";
+        cell.subtitleLabel.text=@"让设置井然有序 · 2.0.19";
         cell.iconView.image=[self jboAsset:@"PackageIcon@3x.png" side:52];
         cell.iconView.layer.cornerRadius=JBOClampedRadius(14, CGSizeMake(52,52));
         cell.pillLabel.text=[self jboMasterOn] ? @"运行中" : @"已关闭";
@@ -343,8 +347,20 @@ typedef NS_ENUM(NSInteger, JBOGlassEdge) {
         return cell;
     }
     if (path.section==2) {
-        if (path.row==1) {
-            JBOGlassCell *cell=[self jboCellForTable:table edge:JBOGlassEdgeBottom];
+        // 版本 / 赞助一下 / 加入 QQ 群 / 作者源 / 诊断
+        JBOGlassEdge edge=path.row==0 ? JBOGlassEdgeTop : (path.row==4 ? JBOGlassEdgeBottom : JBOGlassEdgeMiddle);
+        JBOGlassCell *cell=[self jboCellForTable:table edge:edge];
+        cell.divider.hidden=path.row==4;
+        cell.selectionStyle=UITableViewCellSelectionStyleDefault;
+        if (path.row==0) {
+            cell.titleLabel.text=@"版本";
+            cell.subtitleLabel.text=nil;
+            cell.pillLabel.text=@"2.0.19";
+            cell.pillLabel.textColor=UIColor.secondaryLabelColor;
+            cell.selectionStyle=UITableViewCellSelectionStyleNone;
+            return cell;
+        }
+        if (path.row==4) {
             NSDictionary *diag=JBODiagValues();
             cell.titleLabel.text=@"诊断";
             cell.subtitleLabel.text=[NSString stringWithFormat:@"设置进程启动 %ld 次 · 回前台 %ld 次 · 栈 %ld",
@@ -353,14 +369,17 @@ typedef NS_ENUM(NSInteger, JBOGlassEdge) {
             cell.selectionStyle=UITableViewCellSelectionStyleNone;
             return cell;
         }
-        JBOGlassCell *cell=[self jboCellForTable:table edge:JBOGlassEdgeTop];
-        cell.titleLabel.text=@"版本";
-        cell.subtitleLabel.text=nil;
-        cell.pillLabel.text=@"2.0.18";
-        cell.pillLabel.textColor=UIColor.secondaryLabelColor;
         cell.chevronView.image=[UIImage systemImageNamed:@"chevron.right"];
-        cell.divider.hidden=NO;
-        cell.selectionStyle=UITableViewCellSelectionStyleDefault;
+        if (path.row==1) {
+            cell.titleLabel.text=@"赞助一下";
+            cell.subtitleLabel.text=@"微信扫一扫，请我喝杯饮料";
+        } else if (path.row==2) {
+            cell.titleLabel.text=@"加入 QQ 群";
+            cell.subtitleLabel.text=@"赞助与使用反馈都在群里";
+        } else {
+            cell.titleLabel.text=@"作者源";
+            cell.subtitleLabel.text=@"xiaohuoche1.github.io/jibo-repo";
+        }
         return cell;
     }
     JBOGlassEdge edge=path.row==0 ? JBOGlassEdgeTop : (path.row==2 ? JBOGlassEdgeBottom : JBOGlassEdgeMiddle);
@@ -390,9 +409,97 @@ typedef NS_ENUM(NSInteger, JBOGlassEdge) {
 }
 - (void)tableView:(UITableView *)table didSelectRowAtIndexPath:(NSIndexPath *)path {
     [table deselectRowAtIndexPath:path animated:YES];
-    if (path.section!=2 || path.row!=0) return;
-    NSURL *url=[NSURL URLWithString:@"https://github.com/xiaohuoche1/JBPrefsOrganizer2/releases"];
-    if (url) [UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];
+    if (path.section!=2) return;
+    if (path.row==1) [self jboShowSponsor];
+    else if (path.row==2) [self jboJoinQQGroup];
+    else if (path.row==3) [self jboOpenAuthorRepo];
+}
+#pragma mark - support
+- (void)jboOpenURLString:(NSString *)string fallback:(NSString *)fallback {
+    NSURL *url=[NSURL URLWithString:string];
+    if (!url) return;
+    [UIApplication.sharedApplication openURL:url options:@{} completionHandler:^(BOOL opened) {
+        if (opened) return;
+        NSURL *other=fallback.length ? [NSURL URLWithString:fallback] : nil;
+        if (other) [UIApplication.sharedApplication openURL:other options:@{} completionHandler:nil];
+    }];
+}
+- (void)jboJoinQQGroup {
+    // Group card deep link first; the web page is only a fallback.
+    [self jboOpenURLString:@"mqqapi://card/show_pslcard?src_type=internal&version=1&uin=934601686&card_type=group&source=qrcode"
+                  fallback:@"https://qun.qq.com/"];
+}
+- (void)jboOpenAuthorRepo {
+    [self jboOpenURLString:@"sileo://source/https://xiaohuoche1.github.io/jibo-repo/"
+                  fallback:@"https://xiaohuoche1.github.io/jibo-repo/"];
+}
+- (void)jboShowSponsor {
+    UIViewController *host=[UIViewController new];
+    host.modalPresentationStyle=UIModalPresentationOverFullScreen;
+    host.modalTransitionStyle=UIModalTransitionStyleCrossDissolve;
+    host.view.backgroundColor=[UIColor colorWithWhite:0 alpha:0.55];
+    UIControl *backdrop=[[UIControl alloc] initWithFrame:host.view.bounds];
+    backdrop.backgroundColor=UIColor.clearColor;
+    backdrop.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
+    [backdrop addTarget:self action:@selector(jboCloseSponsor) forControlEvents:UIControlEventTouchUpInside];
+    [host.view addSubview:backdrop];
+    UIView *card=[UIView new];
+    card.backgroundColor=UIColor.secondarySystemBackgroundColor;
+    card.layer.cornerRadius=JBOClampedRadius(18,CGSizeMake(300,320));
+    card.layer.masksToBounds=YES;
+    card.translatesAutoresizingMaskIntoConstraints=NO;
+    [host.view addSubview:card];
+    UILabel *title=[UILabel new];
+    title.text=@"赞助一下（喝杯饮料）";
+    title.font=[UIFont boldSystemFontOfSize:17];
+    title.textAlignment=NSTextAlignmentCenter;
+    title.translatesAutoresizingMaskIntoConstraints=NO;
+    [card addSubview:title];
+    UIImage *code=[UIImage imageWithContentsOfFile:JBOJBPath(@"/Library/Application Support/JBOOrganizer/SponsorQR.png")];
+    UIImageView *qr=[[UIImageView alloc] initWithImage:code];
+    qr.contentMode=UIViewContentModeScaleAspectFit;
+    qr.layer.cornerRadius=JBOClampedRadius(8,CGSizeMake(200,213));
+    qr.layer.masksToBounds=YES;
+    qr.translatesAutoresizingMaskIntoConstraints=NO;
+    [card addSubview:qr];
+    UILabel *hint=[UILabel new];
+    hint.text=code ? @"微信扫一扫上面的二维码即可赞助，也可以截图后从相册选图付款"
+                   : @"收款码未安装，请重装插件后再试";
+    hint.font=[UIFont systemFontOfSize:13];
+    hint.textColor=UIColor.secondaryLabelColor;
+    hint.textAlignment=NSTextAlignmentCenter;
+    hint.numberOfLines=0;
+    hint.translatesAutoresizingMaskIntoConstraints=NO;
+    [card addSubview:hint];
+    UIButton *close=[UIButton buttonWithType:UIButtonTypeSystem];
+    [close setTitle:@"关闭" forState:UIControlStateNormal];
+    close.titleLabel.font=[UIFont systemFontOfSize:15];
+    [close addTarget:self action:@selector(jboCloseSponsor) forControlEvents:UIControlEventTouchUpInside];
+    close.translatesAutoresizingMaskIntoConstraints=NO;
+    [card addSubview:close];
+    [NSLayoutConstraint activateConstraints:@[
+        [card.centerXAnchor constraintEqualToAnchor:host.view.centerXAnchor],
+        [card.centerYAnchor constraintEqualToAnchor:host.view.centerYAnchor],
+        [card.widthAnchor constraintEqualToConstant:300.0],
+        [title.topAnchor constraintEqualToAnchor:card.topAnchor constant:16.0],
+        [title.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:16.0],
+        [title.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-16.0],
+        [qr.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:12.0],
+        [qr.centerXAnchor constraintEqualToAnchor:card.centerXAnchor],
+        [qr.widthAnchor constraintEqualToConstant:200.0],
+        [qr.heightAnchor constraintEqualToConstant:213.0],
+        [hint.topAnchor constraintEqualToAnchor:qr.bottomAnchor constant:10.0],
+        [hint.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:20.0],
+        [hint.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-20.0],
+        [close.topAnchor constraintEqualToAnchor:hint.bottomAnchor constant:6.0],
+        [close.centerXAnchor constraintEqualToAnchor:card.centerXAnchor],
+        [close.heightAnchor constraintEqualToConstant:40.0],
+        [close.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-10.0],
+    ]];
+    [self presentViewController:host animated:YES completion:nil];
+}
+- (void)jboCloseSponsor {
+    [self dismissViewControllerAnimated:YES completion:nil];
 }
 - (void)jboSwitchChanged:(UISwitch *)toggle {
     JBOControls *controls=JBOControls.sharedControls;

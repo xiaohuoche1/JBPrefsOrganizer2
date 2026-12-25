@@ -1,4 +1,4 @@
-name: Organizer 2.0.18 resume guard
+name: Organizer 2.0.19 sponsor
 on:
   workflow_dispatch:
 permissions:
@@ -72,12 +72,12 @@ jobs:
             rm -rf packages
             make clean package THEOS_PACKAGE_SCHEME="$SCHEME" THEOS_PACKAGE_DEBUG=0 2>&1 | tee "$SCHEME-build.log"
             test "$(find packages -name '*.deb' -type f | wc -l | tr -d ' ')" = 1
-            cp packages/*.deb "dist/JiboOrganizer_2.0.18_$SCHEME.deb"
-            python3 tests/verify_deb.py "dist/JiboOrganizer_2.0.18_$SCHEME.deb" "$SCHEME" 2>&1 | tee "$SCHEME-verification.log"
+            cp packages/*.deb "dist/JiboOrganizer_2.0.19_$SCHEME.deb"
+            python3 tests/verify_deb.py "dist/JiboOrganizer_2.0.19_$SCHEME.deb" "$SCHEME" 2>&1 | tee "$SCHEME-verification.log"
           done
-          git -C .. archive --format=zip HEAD Organizer .github/workflows/organizer-v2.yml > dist/Organizer_2.0.18_source.zip
+          git -C .. archive --format=zip HEAD Organizer .github/workflows/organizer-v2.yml > dist/Organizer_2.0.19_source.zip
           cp SOURCE_COMMIT *-tests.json theos-submodules.txt toolchain.txt README.md RELEASE_NOTES.md *-build.log *-verification.log packaging-tools.log dist/
-          (cd dist && shasum -a 256 JiboOrganizer_*.deb Organizer_2.0.18_source.zip > SHA256SUMS)
+          (cd dist && shasum -a 256 JiboOrganizer_*.deb Organizer_2.0.19_source.zip > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         if: always()
         with:
