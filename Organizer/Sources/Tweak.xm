@@ -7,6 +7,7 @@
 #import "JBOControls.h"
 #import "JBOSettingsController.h"
 
+static NSInteger JBOVisualDepth(NSString **topClass);
 static BOOL JBOHasActiveCategories(void) {
     JBOControls *controls=JBOControls.sharedControls;
     return controls.effectivePluginsEnabled || controls.effectiveApplicationsEnabled;
