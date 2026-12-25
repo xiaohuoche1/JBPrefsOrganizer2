@@ -670,7 +670,7 @@ void JBOResumeAfterForeground(void) {
     }
     if (row==NSNotFound) { JBOLogLine(@"RESUME row missing key=%@",key); return; }
     NSIndexPath *path=[NSIndexPath indexPathForRow:row inSection:0];
-    if (row<(NSInteger)[self.jboTableView numberOfRowsInSection:0]) {
+    if (row<(NSInteger)self.jboVisibleItems.count) {
         JBOLogLine(@"RESUME select row=%ld",(long)row);
         [self tableView:self.jboTableView didSelectRowAtIndexPath:path];
     }
