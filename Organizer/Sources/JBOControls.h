@@ -12,10 +12,16 @@ extern NSString *const JBOControlsDidChangeNotification;
 
 /// Diagnostics next to Controls.plist: how often the Settings process started and
 /// what the navigation stack looked like when it came back to the foreground.
+#ifdef __cplusplus
+extern "C" {
+#endif
 extern NSString *JBODiagPath(void);
 extern NSDictionary *JBODiagValues(void);
 extern void JBODiagBumpBoot(void);
 extern void JBODiagNoteActive(NSInteger depth);
+#ifdef __cplusplus
+}
+#endif
 
 /// Main-thread-only, independently persisted switches. Revision starts at 1.
 @interface JBOControls : NSObject
