@@ -779,6 +779,7 @@ static NSInteger JBOVisualDepth(NSString **topClass) {
                 }];
             if (class_getInstanceMethod(PSListController.class,NSSelectorFromString(@"specifiersFromEntry:sourcePreferenceLoaderBundlePath:title:"))) { %init(JBONativeIdentity); }
             %init(JBOSettingsRoot);
+            %init(JBOStackGuard);
         }
     }
 }
