@@ -617,11 +617,13 @@ static BOOL JBOConcealsRootRow(PSListController *root, NSIndexPath *path) {
 }
 - (void)viewWillAppear:(BOOL)animated {
     %orig;
+    JBOLogLine(@"ROOT willAppear depth=%ld",(long)JBOVisualDepth(NULL));
     (void)JBOGetCatalogMonitor((PSListController *)self);
     JBOInstallEntryFooter((PSListController *)self,YES);
 }
 - (void)viewDidAppear:(BOOL)animated {
     %orig;
+    JBOLogLine(@"ROOT didAppear depth=%ld",(long)JBOVisualDepth(NULL));
     // Coming back from a child page or another app refreshes data only: the root table
     // is not rebuilt and the navigation stack is never touched. Placement is re-read
     // here so the entry rows exist even if the getter above stayed out of the way.
@@ -633,6 +635,7 @@ static BOOL JBOConcealsRootRow(PSListController *root, NSIndexPath *path) {
 }
 - (void)viewWillDisappear:(BOOL)animated {
     [JBOGetCatalogMonitor((PSListController *)self) stop];
+    JBOLogLine(@"ROOT willDisappear depth=%ld",(long)JBOVisualDepth(NULL));
     %orig;
 }
 - (void)viewDidLayoutSubviews { %orig; JBOInstallEntryFooter((PSListController *)self,NO); }
@@ -670,6 +673,28 @@ static BOOL JBOConcealsRootRow(PSListController *root, NSIndexPath *path) {
 }
 %end
 %end
+// Real depth needs a walk: the key window's root is not always a navigation
+// controller in Preferences, so a bare class check reports -1.
+static NSInteger JBOVisualDepth(NSString **topClass) {
+    UIViewController *vc=UIApplication.sharedApplication.keyWindow.rootViewController;
+    NSInteger depth=0; NSString *cls=@"-";
+    for (NSInteger guard=0; guard<8 && vc; guard++) {
+        cls=NSStringFromClass(vc.class);
+        if ([vc isKindOfClass:UINavigationController.class]) {
+            UINavigationController *nav=(UINavigationController *)vc;
+            depth=MAX(depth,(NSInteger)nav.viewControllers.count);
+            vc=nav.viewControllers.lastObject;
+        } else if (vc.presentedViewController) {
+            vc=vc.presentedViewController;
+        } else if ([vc isKindOfClass:UITabBarController.class]) {
+            vc=((UITabBarController *)vc).selectedViewController;
+        } else {
+            break;
+        }
+    }
+    if (topClass) *topClass=cls;
+    return depth;
+}
 %ctor {
     @autoreleasepool {
         NSOperatingSystemVersion v=NSProcessInfo.processInfo.operatingSystemVersion;
@@ -679,13 +704,13 @@ static BOOL JBOConcealsRootRow(PSListController *root, NSIndexPath *path) {
             // Diagnostics: a resumed Settings that was killed and relaunched looks exactly
             // like a pop to the first page, so count process starts and note the stack.
             JBODiagBumpBoot();
+            JBOLogLine(@"BOOT pid=%d",(int)getpid());
             [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidBecomeActiveNotification object:nil
                 queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
-                    UIViewController *top=UIApplication.sharedApplication.keyWindow.rootViewController;
-                    NSInteger depth=-1;
-                    if ([top isKindOfClass:UINavigationController.class])
-                        depth=(NSInteger)((UINavigationController *)top).viewControllers.count;
+                    NSString *cls=nil;
+                    NSInteger depth=JBOVisualDepth(&cls);
                     JBODiagNoteActive(depth);
+                    JBOLogLine(@"ACTIVE depth=%ld top=%@",(long)depth,cls);
                 }];
             if (class_getInstanceMethod(PSListController.class,NSSelectorFromString(@"specifiersFromEntry:sourcePreferenceLoaderBundlePath:title:"))) { %init(JBONativeIdentity); }
             %init(JBOSettingsRoot);

@@ -259,6 +259,7 @@ typedef NS_ENUM(NSInteger, JBOGlassEdge) {
 - (void)jboCloseSponsor;
 - (void)jboJoinQQGroup;
 - (void)jboOpenAuthorRepo;
+- (void)jboCopyLog;
 @end
 
 @implementation JBOSettingsController
@@ -295,7 +296,7 @@ typedef NS_ENUM(NSInteger, JBOGlassEdge) {
     });
 }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)table { return 3; }
-- (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section { return section==1 ? 3 : (section==2 ? 5 : 1); }
+- (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section { return section==1 ? 3 : (section==2 ? 6 : 1); }
 - (CGFloat)tableView:(UITableView *)table heightForRowAtIndexPath:(NSIndexPath *)path {
     if (path.section==0) return 122;
     if (path.section==1) return 68;
@@ -339,7 +340,7 @@ typedef NS_ENUM(NSInteger, JBOGlassEdge) {
         JBOGlassCell *cell=[self jboCellForTable:table edge:JBOGlassEdgeSingle];
         cell.titleLabel.text=@"季伯归类";
         cell.titleLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleTitle2];
-        cell.subtitleLabel.text=@"让设置井然有序 · 2.0.20";
+        cell.subtitleLabel.text=@"让设置井然有序 · 2.0.21";
         cell.iconView.image=[self jboAsset:@"PackageIcon@3x.png" side:52];
         cell.iconView.layer.cornerRadius=JBOClampedRadius(14, CGSizeMake(52,52));
         cell.pillLabel.text=[self jboMasterOn] ? @"运行中" : @"已关闭";
@@ -348,16 +349,22 @@ typedef NS_ENUM(NSInteger, JBOGlassEdge) {
     }
     if (path.section==2) {
         // 版本 / 赞助一下 / 加入 QQ 群 / 作者源 / 诊断
-        JBOGlassEdge edge=path.row==0 ? JBOGlassEdgeTop : (path.row==4 ? JBOGlassEdgeBottom : JBOGlassEdgeMiddle);
+        JBOGlassEdge edge=path.row==0 ? JBOGlassEdgeTop : (path.row==5 ? JBOGlassEdgeBottom : JBOGlassEdgeMiddle);
         JBOGlassCell *cell=[self jboCellForTable:table edge:edge];
-        cell.divider.hidden=path.row==4;
+        cell.divider.hidden=path.row==5;
         cell.selectionStyle=UITableViewCellSelectionStyleDefault;
         if (path.row==0) {
             cell.titleLabel.text=@"版本";
             cell.subtitleLabel.text=nil;
-            cell.pillLabel.text=@"2.0.20";
+            cell.pillLabel.text=@"2.0.21";
             cell.pillLabel.textColor=UIColor.secondaryLabelColor;
             cell.selectionStyle=UITableViewCellSelectionStyleNone;
+            return cell;
+        }
+        if (path.row==5) {
+            cell.titleLabel.text=@"复制诊断日志";
+            cell.subtitleLabel.text=@"出问题时点这里，把日志发给我";
+            cell.chevronView.image=[UIImage systemImageNamed:@"chevron.right"];
             return cell;
         }
         if (path.row==4) {
@@ -413,6 +420,14 @@ typedef NS_ENUM(NSInteger, JBOGlassEdge) {
     if (path.row==1) [self jboShowSponsor];
     else if (path.row==2) [self jboJoinQQGroup];
     else if (path.row==3) [self jboOpenAuthorRepo];
+    else if (path.row==5) [self jboCopyLog];
+}
+- (void)jboCopyLog {
+    UIPasteboard.generalPasteboard.string=JBOLogText();
+    UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"日志已复制"
+        message:@"粘贴到聊天里发我即可。" preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 #pragma mark - support
 - (void)jboOpenURLString:(NSString *)string fallback:(NSString *)fallback {

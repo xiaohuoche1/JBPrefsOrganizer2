@@ -78,6 +78,39 @@ extern void JBODiagNoteActive(NSInteger depth)
     JBODiagWrite(values);
 }
 
+extern NSString *JBOLogPath(void)
+{
+    return [[JBOControlsDefaultPath() stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"Diag.log"];
+}
+
+extern NSString *JBOLogText(void)
+{
+    NSString *text = [NSString stringWithContentsOfFile:JBOLogPath() encoding:NSUTF8StringEncoding error:NULL];
+    return text.length ? text : @"（没有日志）";
+}
+
+extern void JBOLogLine(NSString *format, ...)
+{
+    if (format.length == 0) return;
+    va_list args;
+    va_start(args, format);
+    NSString *body = [[NSString alloc] initWithFormat:format arguments:args];
+    va_end(args);
+    static NSDateFormatter *stamp;
+    if (!stamp) {
+        stamp = [NSDateFormatter new];
+        stamp.dateFormat = @"MM-dd HH:mm:ss";
+    }
+    NSMutableArray<NSString *> *lines = [[JBOLogText() componentsSeparatedByString:@"\n"] mutableCopy] ?: [NSMutableArray array];
+    [lines addObject:[NSString stringWithFormat:@"%@ %@", [stamp stringFromDate:[NSDate date]], body]];
+    // Keep the tail only: enough for one reproduction, bounded on disk.
+    if (lines.count > 300) [lines removeObjectsInRange:NSMakeRange(0, lines.count - 300)];
+    NSString *path = JBOLogPath();
+    [NSFileManager.defaultManager createDirectoryAtPath:[path stringByDeletingLastPathComponent]
+                           withIntermediateDirectories:YES attributes:nil error:NULL];
+    [[lines componentsJoinedByString:@"\n"] writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+}
+
 @interface JBOControls ()
 
 // Intentionally private; tests may redeclare this selector in a testing category.

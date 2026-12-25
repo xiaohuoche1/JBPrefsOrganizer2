@@ -19,6 +19,9 @@ extern NSString *JBODiagPath(void);
 extern NSDictionary *JBODiagValues(void);
 extern void JBODiagBumpBoot(void);
 extern void JBODiagNoteActive(NSInteger depth);
+extern NSString *JBOLogPath(void);
+extern NSString *JBOLogText(void);
+extern void JBOLogLine(NSString *format, ...) NS_FORMAT_FUNCTION(1,2);
 #ifdef __cplusplus
 }
 #endif
