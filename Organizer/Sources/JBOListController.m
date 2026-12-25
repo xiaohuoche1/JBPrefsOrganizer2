@@ -226,12 +226,6 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
         menu:[UIMenu menuWithTitle:@"" children:@[controls, appearance, support, reset]]];
     self.jboMoreButton.accessibilityLabel = @"更多操作";
     self.navigationItem.rightBarButtonItems = @[self.jboEditButton, self.jboMoreButton];
-    if (self.navigationController && self.navigationController.presentingViewController &&
-        self.navigationController.viewControllers.firstObject==self) {
-        // Presented container: the way back is a top-left close, not a back chevron.
-        self.navigationItem.leftBarButtonItem=[[UIBarButtonItem alloc] initWithTitle:@"关闭"
-            style:UIBarButtonItemStylePlain target:self action:@selector(jboDismissContainer)];
-    }
     [self jboConfigureHeader];
     [self jboRebuildVisibleItems];
     NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
@@ -618,25 +612,8 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
         if (!nativePath || ![nativeTable isKindOfClass:UITableView.class]) {
             JBOUIReportError(host,@"原设置入口已更新，请返回设置首页后重新进入归类。"); return;
         }
-        // Let Apple/PreferenceLoader build and push the child exactly once, then take it
-        // into our own stack: Settings only ever resets its own controllers.
-        UINavigationController *hostNav=host.navigationController;
-        UINavigationController *settingsNav=owner.navigationController;
-        NSUInteger before=settingsNav.viewControllers.count;
         [owner tableView:nativeTable didSelectRowAtIndexPath:nativePath];
-        UIViewController *child=settingsNav.viewControllers.count>before ? settingsNav.viewControllers.lastObject : nil;
-        if (!hostNav || !child || child==owner || child.parentViewController!=settingsNav) return;
-        if (settingsNav.viewControllers.count>1) {
-            NSMutableArray *rest=[settingsNav.viewControllers mutableCopy];
-            [rest removeObject:child];
-            [settingsNav setViewControllers:rest animated:NO];
-        }
-        [hostNav pushViewController:child animated:YES];
     }];
-}
-
-- (void)jboDismissContainer {
-    [self.navigationController dismissViewControllerAnimated:YES completion:nil];
 }
 
 - (void)jboSetFavorite:(BOOL)favorite key:(NSString *)key {

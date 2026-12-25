@@ -660,11 +660,7 @@ static BOOL JBOConcealsRootRow(PSListController *root, NSIndexPath *path) {
     [[JBOCatalog sharedCatalog] receiveRootSpecifiers:[root specifiers] owner:root];
     JBOListController *controller=[JBOListController new];
     controller.parentController=root; controller.rootController=root.rootController;
-    // Own navigation container: Settings resets its own stack when the app comes back,
-    // which used to wipe the page the user was reading. A presented stack is ours.
-    UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:controller];
-    nav.modalPresentationStyle=UIModalPresentationFullScreen;
-    [root presentViewController:nav animated:YES completion:nil];
+    [root showController:controller];
 }
 %new
 - (void)jboOpenApplications {
@@ -674,9 +670,70 @@ static BOOL JBOConcealsRootRow(PSListController *root, NSIndexPath *path) {
     JBOListController *controller=[JBOListController new];
     controller.applications=YES;
     controller.parentController=root; controller.rootController=root.rootController;
-    UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:controller];
-    nav.modalPresentationStyle=UIModalPresentationFullScreen;
-    [root presentViewController:nav animated:YES completion:nil];
+    [root showController:controller];
+}
+%end
+%end
+
+// A presented container could not host Settings' own child pages without moving
+// controllers between two navigation stacks, and that hierarchy surgery was what
+// crashed. Keep the ordinary push chain and simply refuse the stack reset that
+// throws the reader out when the app comes back to the foreground.
+static BOOL JBOStackHasListController(UINavigationController *nav) {
+    Class listClass=NSClassFromString(@"JBOListController");
+    if (!listClass) return NO;
+    for (UIViewController *vc in nav.viewControllers) if ([vc isKindOfClass:listClass]) return YES;
+    return NO;
+}
+static BOOL JBOListHasListController(NSArray *vcs) {
+    Class listClass=NSClassFromString(@"JBOListController");
+    if (!listClass) return NO;
+    for (UIViewController *vc in vcs) if ([vc isKindOfClass:listClass]) return YES;
+    return NO;
+}
+static NSInteger JBOListIndex(UINavigationController *nav) {
+    Class listClass=NSClassFromString(@"JBOListController");
+    if (!listClass) return -1;
+    NSArray *vcs=nav.viewControllers;
+    for (NSUInteger i=0;i<vcs.count;i++) if ([vcs[i] isKindOfClass:listClass]) return (NSInteger)i;
+    return -1;
+}
+
+%group JBOStackGuard
+%hook UINavigationController
+- (void)setViewControllers:(NSArray *)controllers {
+    if (NSThread.isMainThread && JBOStackHasListController(self) && !JBOListHasListController(controllers)) {
+        JBOLogLine(@"RESET_BLOCKED setViewControllers %lu -> %lu",
+            (unsigned long)self.viewControllers.count,(unsigned long)controllers.count);
+        return;
+    }
+    %orig;
+}
+- (void)setViewControllers:(NSArray *)controllers animated:(BOOL)animated {
+    if (NSThread.isMainThread && JBOStackHasListController(self) && !JBOListHasListController(controllers)) {
+        JBOLogLine(@"RESET_BLOCKED setViewControllers:animated: %lu -> %lu",
+            (unsigned long)self.viewControllers.count,(unsigned long)controllers.count);
+        return;
+    }
+    %orig;
+}
+- (NSArray *)popToRootViewControllerAnimated:(BOOL)animated {
+    if (NSThread.isMainThread && JBOStackHasListController(self)) {
+        JBOLogLine(@"RESET_BLOCKED popToRoot depth=%lu",(unsigned long)self.viewControllers.count);
+        return @[];
+    }
+    return %orig;
+}
+- (NSArray *)popToViewController:(UIViewController *)controller animated:(BOOL)animated {
+    NSInteger mine=JBOListIndex(self);
+    if (NSThread.isMainThread && mine>0) {
+        NSUInteger target=[self.viewControllers indexOfObjectIdenticalTo:controller];
+        if (target!=NSNotFound && (NSInteger)target<mine) {
+            JBOLogLine(@"RESET_BLOCKED popTo target=%lu mine=%ld",(unsigned long)target,(long)mine);
+            return @[];
+        }
+    }
+    return %orig;
 }
 %end
 %end
