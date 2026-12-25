@@ -539,11 +539,14 @@ static BOOL JBOConcealsRootRow(PSListController *root, NSIndexPath *path) {
 - (NSMutableArray *)specifiers {
     NSMutableArray *specs=%orig;
     // No removal, insertion, sorting, setter or reload of the root specifiers here.
-    // A child page on top means another controller owns the screen: stay completely
-    // out of the way, so a resume from background never perturbs that stack.
-    if (NSThread.isMainThread && JBOCatalogRootVisible((PSListController *)self)) {
+    // The first build runs before this controller has a window, so it is always allowed;
+    // after that a child page on top means another controller owns the screen and the
+    // getter stays completely out of the way.
+    PSListController *root=(PSListController *)self;
+    JBOCatalog *catalog=JBOCatalog.sharedCatalog;
+    if (NSThread.isMainThread && (JBOCatalogRootVisible(root) || !catalog.hasRootSnapshot)) {
         JBORecordPlacement(self,specs);
-        [[JBOCatalog sharedCatalog] receiveRootSpecifiers:specs owner:(PSListController *)self];
+        [catalog receiveRootSpecifiers:specs owner:root];
     }
     return specs;
 }
@@ -620,8 +623,11 @@ static BOOL JBOConcealsRootRow(PSListController *root, NSIndexPath *path) {
 - (void)viewDidAppear:(BOOL)animated {
     %orig;
     // Coming back from a child page or another app refreshes data only: the root table
-    // is not rebuilt and the navigation stack is never touched.
-    [[JBOCatalog sharedCatalog] refreshRootSpecifiersData:[(PSListController *)self specifiers] owner:(PSListController *)self];
+    // is not rebuilt and the navigation stack is never touched. Placement is re-read
+    // here so the entry rows exist even if the getter above stayed out of the way.
+    NSArray *native=[(PSListController *)self specifiers];
+    JBORecordPlacement(self,native);
+    [[JBOCatalog sharedCatalog] refreshRootSpecifiersData:native owner:(PSListController *)self];
     [JBOGetCatalogMonitor((PSListController *)self) start];
     JBOInstallEntryFooter((PSListController *)self,NO);
 }

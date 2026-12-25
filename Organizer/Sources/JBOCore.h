@@ -35,6 +35,8 @@ FOUNDATION_EXPORT BOOL JBOIsControlsSpecifier(PSSpecifier *specifier);
 // Delegate-safe observation only; classification and reload happen asynchronously.
 - (void)observeNativeSpecifier:(PSSpecifier *)specifier owner:(PSListController *)owner;
 @property(nonatomic, readonly) NSUInteger revision;
+/// NO until the first root specifier pass has been classified.
+- (BOOL)hasRootSnapshot;
 - (BOOL)isConcealedSpecifier:(PSSpecifier *)specifier;
 - (void)refresh;
 @end

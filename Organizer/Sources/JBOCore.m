@@ -464,6 +464,7 @@ static NSArray<NSDictionary *> *JBORegistrations(void) {
         [NSNotificationCenter.defaultCenter postNotificationName:JBOCatalogNeedsRevalidationNotification object:catalog];
     });
 }
+- (BOOL)hasRootSnapshot { return self.rootSnapshot!=nil; }
 - (void)receiveRootSpecifiers:(NSArray *)specifiers owner:(PSListController *)owner {
     if (!NSThread.isMainThread || ![specifiers isKindOfClass:NSArray.class] || !owner) return;
     if (self.rootOwner==owner && [self.rootSnapshot isEqualToArray:specifiers]) return;

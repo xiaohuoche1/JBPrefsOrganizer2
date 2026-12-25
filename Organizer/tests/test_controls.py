@@ -25,7 +25,7 @@ for name in ('heightForHeaderInSection:','viewForHeaderInSection:','heightForFoo
 check('controls:com.jiboteng.prefsorganizer' in core and 'controls.nativeOwner=owner' in core,'control row collected with stable native owner')
 check('JBOOrganizerControls' in core and 'JBOSettingsController' in core,'stable self identification')
 ui=(ROOT/'Sources/JBOSettingsController.m').read_text()
-for token in ('dispatch_async(dispatch_get_main_queue()','toggle.on=[controls enabledForControl:kind]','toggle.enabled=kind==JBOControlMaster || controls.masterEnabled','cell.accessoryView=nil','[toggle setOn:[controls enabledForControl:','2.0.19'):
+for token in ('dispatch_async(dispatch_get_main_queue()','toggle.on=[controls enabledForControl:kind]','toggle.enabled=kind==JBOControlMaster || controls.masterEnabled','cell.accessoryView=nil','[toggle setOn:[controls enabledForControl:','2.0.20'):
     check(token in ui,'UI source '+token)
 registration=(ROOT/'layout/Library/PreferenceLoader/Preferences/JBOOrganizer.plist').read_text()
 check('JBOSettingsController' in registration and 'JBOOrganizerControls' in registration,'permanent control registration')
