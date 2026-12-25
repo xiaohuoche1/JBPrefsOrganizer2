@@ -660,7 +660,11 @@ static BOOL JBOConcealsRootRow(PSListController *root, NSIndexPath *path) {
     [[JBOCatalog sharedCatalog] receiveRootSpecifiers:[root specifiers] owner:root];
     JBOListController *controller=[JBOListController new];
     controller.parentController=root; controller.rootController=root.rootController;
-    [root showController:controller];
+    // Own navigation container: Settings resets its own stack when the app comes back,
+    // which used to wipe the page the user was reading. A presented stack is ours.
+    UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:controller];
+    nav.modalPresentationStyle=UIModalPresentationFullScreen;
+    [root presentViewController:nav animated:YES completion:nil];
 }
 %new
 - (void)jboOpenApplications {
@@ -670,7 +674,9 @@ static BOOL JBOConcealsRootRow(PSListController *root, NSIndexPath *path) {
     JBOListController *controller=[JBOListController new];
     controller.applications=YES;
     controller.parentController=root; controller.rootController=root.rootController;
-    [root showController:controller];
+    UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:controller];
+    nav.modalPresentationStyle=UIModalPresentationFullScreen;
+    [root presentViewController:nav animated:YES completion:nil];
 }
 %end
 %end
