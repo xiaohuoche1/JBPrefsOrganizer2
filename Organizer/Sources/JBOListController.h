@@ -1,4 +1,5 @@
 #import <Preferences/PSViewController.h>
+#import <objc/message.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -6,5 +7,12 @@ NS_ASSUME_NONNULL_BEGIN
 @interface JBOListController : PSViewController
 @property(nonatomic) BOOL applications;
 @end
+
+/// Called when Preferences becomes active: if the page the user was reading has been
+/// torn down (Settings pops its own stack on foreground), walk back to it.
+#ifdef __cplusplus
+extern "C"
+#endif
+void JBOResumeAfterForeground(void);
 
 NS_ASSUME_NONNULL_END

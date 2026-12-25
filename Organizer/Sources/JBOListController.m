@@ -2,6 +2,7 @@
 #import "JBOItemEditor.h"
 #import "JBOEntryEditor.h"
 #import "JBOCore.h"
+#import "JBOControls.h"
 #import "JBOSettingsController.h"
 #import <Preferences/PSSpecifier.h>
 #import <math.h>
@@ -139,6 +140,32 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
 @property (nonatomic) BOOL jboReloadScheduled;
 @property (nonatomic, copy) void (^jboPendingPresentation)(void);
 @end
+
+static __weak PSListController *JBOResumeOwner;
+static __weak UIViewController *JBOResumeChild;
+static NSString *JBOResumeKey;
+static BOOL JBOResumeApps;
+static BOOL JBOResumeArmed;
+static BOOL JBOResumeRunning;
+static NSInteger JBOResumeAttempts;
+
+static void JBOResumeNoteEntry(NSString *key, BOOL applications, UIViewController *child, PSListController *owner) {
+    JBOResumeKey=[key copy]; JBOResumeApps=applications;
+    JBOResumeChild=child; JBOResumeOwner=owner;
+    JBOResumeArmed=key.length>0; JBOResumeAttempts=0;
+}
+
+void JBOResumeAfterForeground(void) {
+    if (!JBOResumeArmed || JBOResumeRunning || JBOResumeAttempts>=2) return;
+    UIViewController *child=JBOResumeChild;
+    if (child && child.isViewLoaded && child.view.window) return;
+    PSListController *owner=JBOResumeOwner;
+    if (!owner) return;
+    JBOResumeAttempts++;
+    JBOResumeRunning=YES;
+    JBOLogLine(@"RESUME key=%@ apps=%d try=%ld",JBOResumeKey,(int)JBOResumeApps,(long)JBOResumeAttempts);
+    ((void(*)(id,SEL))objc_msgSend)(owner,sel_registerName(JBOResumeApps?"jboOpenApplications":"jboOpenOrganizer"));
+}
 
 @implementation JBOListController
 - (JBOStore *)jboStore { return self.applications ? [JBOStore applicationStore] : [JBOStore sharedStore]; }
@@ -298,6 +325,18 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
 
 - (void)viewDidAppear:(BOOL)animated {
     [super viewDidAppear:animated];
+    if (JBOResumeRunning && JBOResumeKey.length) {
+        NSString *key=JBOResumeKey;
+        JBOResumeRunning=NO; JBOResumeArmed=NO; JBOResumeKey=nil;
+        JBOLogLine(@"RESUME list appeared key=%@",key);
+        __weak typeof(self) weakSelf=self;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(0.35*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
+            [weakSelf jboResumeKey:key];
+        });
+    } else if (!JBOResumeRunning) {
+        // Sitting on the list again by the user's own action: nothing to walk back to.
+        JBOResumeArmed=NO; JBOResumeKey=nil;
+    }
     if (self.jboNeedsReload) [self jboRequestReload];
 }
 
@@ -612,8 +651,29 @@ static void JBOUIReportError(UIViewController *host, NSString *message) {
         if (!nativePath || ![nativeTable isKindOfClass:UITableView.class]) {
             JBOUIReportError(host,@"原设置入口已更新，请返回设置首页后重新进入归类。"); return;
         }
+        NSUInteger before=owner.navigationController.viewControllers.count;
         [owner tableView:nativeTable didSelectRowAtIndexPath:nativePath];
+        UINavigationController *nav=owner.navigationController;
+        if (nav && nav.viewControllers.count>before) {
+            // Remember where the reader went, so a foreground rebuild can walk back.
+            JBOResumeNoteEntry(item.key,host.applications,nav.viewControllers.lastObject,owner);
+        }
     }];
+}
+
+- (void)jboResumeKey:(NSString *)key {
+    if (!key.length || !self.view.window) { JBOLogLine(@"RESUME aborted key=%@",key); return; }
+    if (!self.jboShowingAll) { self.jboShowingAll=YES; [self jboRebuildVisibleItems]; [self.jboTableView reloadData]; }
+    NSInteger row=NSNotFound;
+    for (NSUInteger i=0;i<self.jboVisibleItems.count;i++) {
+        if ([self.jboVisibleItems[i].key isEqualToString:key]) { row=(NSInteger)i; break; }
+    }
+    if (row==NSNotFound) { JBOLogLine(@"RESUME row missing key=%@",key); return; }
+    NSIndexPath *path=[NSIndexPath indexPathForRow:row inSection:0];
+    if (row<(NSInteger)[self.jboTableView numberOfRowsInSection:0]) {
+        JBOLogLine(@"RESUME select row=%ld",(long)row);
+        [self tableView:self.jboTableView didSelectRowAtIndexPath:path];
+    }
 }
 
 - (void)jboSetFavorite:(BOOL)favorite key:(NSString *)key {

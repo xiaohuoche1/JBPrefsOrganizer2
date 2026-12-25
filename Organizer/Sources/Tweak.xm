@@ -775,6 +775,7 @@ static NSInteger JBOVisualDepth(NSString **topClass) {
                     NSInteger depth=JBOVisualDepth(&cls);
                     JBODiagNoteActive(depth);
                     JBOLogLine(@"ACTIVE depth=%ld top=%@",(long)depth,cls);
+                    JBOResumeAfterForeground();
                 }];
             if (class_getInstanceMethod(PSListController.class,NSSelectorFromString(@"specifiersFromEntry:sourcePreferenceLoaderBundlePath:title:"))) { %init(JBONativeIdentity); }
             %init(JBOSettingsRoot);
