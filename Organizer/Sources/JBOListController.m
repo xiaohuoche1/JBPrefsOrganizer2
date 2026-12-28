@@ -155,6 +155,15 @@ static void JBOResumeNoteEntry(NSString *key, BOOL applications, UIViewControlle
     JBOResumeArmed=key.length>0; JBOResumeAttempts=0;
 }
 
+void JBOResumeSchedule(void) {
+    if (!JBOResumeArmed) return;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(0.35*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
+        if (!JBOResumeArmed) return;
+        JBOResumeChild=nil;      // it was just popped, treat it as gone
+        JBOResumeAfterForeground();
+    });
+}
+
 void JBOResumeAfterForeground(void) {
     if (!JBOResumeArmed || JBOResumeRunning || JBOResumeAttempts>=2) return;
     UIViewController *child=JBOResumeChild;

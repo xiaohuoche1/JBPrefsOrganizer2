@@ -14,5 +14,7 @@ NS_ASSUME_NONNULL_BEGIN
 extern "C"
 #endif
 void JBOResumeAfterForeground(void);
+/// Schedule the walk-back shortly after Settings resets its own stack.
+void JBOResumeSchedule(void);
 
 NS_ASSUME_NONNULL_END
