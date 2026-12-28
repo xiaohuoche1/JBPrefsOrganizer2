@@ -699,40 +699,27 @@ static NSInteger JBOListIndex(UINavigationController *nav) {
     return -1;
 }
 
-static NSString *JBOCallerSummary(void) {
-    NSArray<NSString *> *stack=[NSThread callStackSymbols];
-    NSMutableString *out=[NSMutableString string];
-    NSUInteger limit=MIN(stack.count,(NSUInteger)9);
-    for (NSUInteger i=3;i<limit;i++) {
-        NSString *line=[stack objectAtIndex:i] ?: @"?";
-        if (line.length>90) line=[line substringToIndex:90];
-        [out appendFormat:@"%@ ; ",line];
-    }
-    return out;
-}
-
 %group JBOStackGuard
 %hook UINavigationController
 - (void)setViewControllers:(NSArray *)controllers {
     if (NSThread.isMainThread && JBOStackHasListController(self) && !JBOListHasListController(controllers)) {
-        JBOLogLine(@"RESET_BLOCKED setViewControllers %lu -> %lu caller=%@",
-            (unsigned long)self.viewControllers.count,(unsigned long)controllers.count,JBOCallerSummary());
+        JBOLogLine(@"RESET_BLOCKED setViewControllers %lu -> %lu",
+            (unsigned long)self.viewControllers.count,(unsigned long)controllers.count);
         return;
     }
     %orig;
 }
 - (void)setViewControllers:(NSArray *)controllers animated:(BOOL)animated {
     if (NSThread.isMainThread && JBOStackHasListController(self) && !JBOListHasListController(controllers)) {
-        JBOLogLine(@"RESET_BLOCKED setViewControllers:animated: %lu -> %lu caller=%@",
-            (unsigned long)self.viewControllers.count,(unsigned long)controllers.count,JBOCallerSummary());
+        JBOLogLine(@"RESET_BLOCKED setViewControllers:animated: %lu -> %lu",
+            (unsigned long)self.viewControllers.count,(unsigned long)controllers.count);
         return;
     }
     %orig;
 }
 - (NSArray *)popToRootViewControllerAnimated:(BOOL)animated {
     if (NSThread.isMainThread && JBOStackHasListController(self)) {
-        JBOLogLine(@"RESET_BLOCKED popToRoot depth=%lu caller=%@",
-            (unsigned long)self.viewControllers.count,JBOCallerSummary());
+        JBOLogLine(@"RESET_BLOCKED popToRoot depth=%lu",(unsigned long)self.viewControllers.count);
         return @[];
     }
     return %orig;
@@ -742,8 +729,7 @@ static NSString *JBOCallerSummary(void) {
     if (NSThread.isMainThread && mine>0) {
         NSUInteger target=[self.viewControllers indexOfObjectIdenticalTo:controller];
         if (target!=NSNotFound && (NSInteger)target<mine) {
-            JBOLogLine(@"RESET_BLOCKED popTo target=%lu mine=%ld caller=%@",
-                (unsigned long)target,(long)mine,JBOCallerSummary());
+            JBOLogLine(@"RESET_BLOCKED popTo target=%lu mine=%ld",(unsigned long)target,(long)mine);
             return @[];
         }
     }
@@ -753,17 +739,6 @@ static NSString *JBOCallerSummary(void) {
 %end
 // Real depth needs a walk: the key window's root is not always a navigation
 // controller in Preferences, so a bare class check reports -1.
-static void JBOUncaught(NSException *exception) {
-    JBOLogLine(@"CRASH name=%@ reason=%@",exception.name,exception.reason);
-    NSArray<NSString *> *stack=exception.callStackSymbols;
-    NSUInteger limit=MIN(stack.count,(NSUInteger)14);
-    for (NSUInteger i=0;i<limit;i++) {
-        NSString *line=[stack objectAtIndex:i] ?: @"?";
-        if (line.length>100) line=[line substringToIndex:100];
-        JBOLogLine(@"CRASH_AT %02lu %@",(unsigned long)i,line);
-    }
-}
-
 static NSInteger JBOVisualDepth(NSString **topClass) {
     UIViewController *vc=UIApplication.sharedApplication.keyWindow.rootViewController;
     NSInteger depth=0; NSString *cls=@"-";
@@ -803,7 +778,6 @@ static NSInteger JBOVisualDepth(NSString **topClass) {
                     JBOResumeAfterForeground();
                 }];
             if (class_getInstanceMethod(PSListController.class,NSSelectorFromString(@"specifiersFromEntry:sourcePreferenceLoaderBundlePath:title:"))) { %init(JBONativeIdentity); }
-            NSSetUncaughtExceptionHandler(&JBOUncaught);
             %init(JBOSettingsRoot);
             %init(JBOStackGuard);
         }

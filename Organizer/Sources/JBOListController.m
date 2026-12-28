@@ -155,15 +155,6 @@ static void JBOResumeNoteEntry(NSString *key, BOOL applications, UIViewControlle
     JBOResumeArmed=key.length>0; JBOResumeAttempts=0;
 }
 
-void JBOResumeSchedule(void) {
-    if (!JBOResumeArmed) return;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(0.35*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
-        if (!JBOResumeArmed) return;
-        JBOResumeChild=nil;      // it was just popped, treat it as gone
-        JBOResumeAfterForeground();
-    });
-}
-
 void JBOResumeAfterForeground(void) {
     if (!JBOResumeArmed || JBOResumeRunning || JBOResumeAttempts>=2) return;
     UIViewController *child=JBOResumeChild;
@@ -675,7 +666,7 @@ void JBOResumeAfterForeground(void) {
     if (!self.jboShowingAll) { self.jboShowingAll=YES; [self jboRebuildVisibleItems]; [self.jboTableView reloadData]; }
     NSInteger row=NSNotFound;
     for (NSUInteger i=0;i<self.jboVisibleItems.count;i++) {
-        if ([[self.jboVisibleItems objectAtIndex:i].key isEqualToString:key]) { row=(NSInteger)i; break; }
+        if ([self.jboVisibleItems[i].key isEqualToString:key]) { row=(NSInteger)i; break; }
     }
     if (row==NSNotFound) { JBOLogLine(@"RESUME row missing key=%@",key); return; }
     NSIndexPath *path=[NSIndexPath indexPathForRow:row inSection:0];
