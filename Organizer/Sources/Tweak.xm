@@ -715,29 +715,25 @@ static NSString *JBOCallerSummary(void) {
 %hook UINavigationController
 - (void)setViewControllers:(NSArray *)controllers {
     if (NSThread.isMainThread && JBOStackHasListController(self) && !JBOListHasListController(controllers)) {
-        JBOLogLine(@"RESET setViewControllers %lu -> %lu caller=%@",
+        JBOLogLine(@"RESET_BLOCKED setViewControllers %lu -> %lu caller=%@",
             (unsigned long)self.viewControllers.count,(unsigned long)controllers.count,JBOCallerSummary());
-        JBOResumeSchedule();
         return;
     }
     %orig;
 }
 - (void)setViewControllers:(NSArray *)controllers animated:(BOOL)animated {
     if (NSThread.isMainThread && JBOStackHasListController(self) && !JBOListHasListController(controllers)) {
-        JBOLogLine(@"RESET setViewControllers:animated: %lu -> %lu caller=%@",
+        JBOLogLine(@"RESET_BLOCKED setViewControllers:animated: %lu -> %lu caller=%@",
             (unsigned long)self.viewControllers.count,(unsigned long)controllers.count,JBOCallerSummary());
-        JBOResumeSchedule();
         return;
     }
     %orig;
 }
 - (NSArray *)popToRootViewControllerAnimated:(BOOL)animated {
     if (NSThread.isMainThread && JBOStackHasListController(self)) {
-        JBOLogLine(@"RESET popToRoot depth=%lu caller=%@",
+        JBOLogLine(@"RESET_BLOCKED popToRoot depth=%lu caller=%@",
             (unsigned long)self.viewControllers.count,JBOCallerSummary());
-        NSArray *popped=%orig;
-        JBOResumeSchedule();
-        return popped;
+        return @[];
     }
     return %orig;
 }
@@ -746,11 +742,9 @@ static NSString *JBOCallerSummary(void) {
     if (NSThread.isMainThread && mine>0) {
         NSUInteger target=[self.viewControllers indexOfObjectIdenticalTo:controller];
         if (target!=NSNotFound && (NSInteger)target<mine) {
-            JBOLogLine(@"RESET popTo target=%lu mine=%ld caller=%@",
+            JBOLogLine(@"RESET_BLOCKED popTo target=%lu mine=%ld caller=%@",
                 (unsigned long)target,(long)mine,JBOCallerSummary());
-            NSArray *popped=%orig;
-            JBOResumeSchedule();
-            return popped;
+            return @[];
         }
     }
     return %orig;
