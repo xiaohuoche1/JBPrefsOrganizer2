@@ -544,7 +544,7 @@ void JBOResumeAfterForeground(void) {
 
 - (JBOItem *)jboItemAtIndexPath:(NSIndexPath *)path {
     if (path.section != 0 || path.row < 0 || path.row >= (NSInteger)self.jboVisibleItems.count) return nil;
-    return self.jboVisibleItems[(NSUInteger)path.row];
+    return [self.jboVisibleItems objectAtIndex:(NSUInteger)path.row];
 }
 
 - (UIImage *)jboTiledIcon:(UIImage *)icon key:(NSString *)key {
@@ -675,7 +675,7 @@ void JBOResumeAfterForeground(void) {
     if (!self.jboShowingAll) { self.jboShowingAll=YES; [self jboRebuildVisibleItems]; [self.jboTableView reloadData]; }
     NSInteger row=NSNotFound;
     for (NSUInteger i=0;i<self.jboVisibleItems.count;i++) {
-        if ([self.jboVisibleItems[i].key isEqualToString:key]) { row=(NSInteger)i; break; }
+        if ([[self.jboVisibleItems objectAtIndex:i].key isEqualToString:key]) { row=(NSInteger)i; break; }
     }
     if (row==NSNotFound) { JBOLogLine(@"RESUME row missing key=%@",key); return; }
     NSIndexPath *path=[NSIndexPath indexPathForRow:row inSection:0];
@@ -739,7 +739,7 @@ void JBOResumeAfterForeground(void) {
     if (source.section != 0 || destination.section != 0 || [self jboSearching] ||
         ![self jboItemAtIndexPath:source] || ![self jboItemAtIndexPath:destination] ||
         source.row == destination.row) { [self jboRequestReload]; return; }
-    JBOItem *item = self.jboVisibleItems[(NSUInteger)source.row];
+    JBOItem *item = [self.jboVisibleItems objectAtIndex:(NSUInteger)source.row];
     [self.jboVisibleItems removeObjectAtIndex:(NSUInteger)source.row];
     [self.jboVisibleItems insertObject:item atIndex:(NSUInteger)destination.row];
     // UIKit already moved the presentation row. Never mutate native Preferences rows.

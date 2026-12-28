@@ -695,7 +695,7 @@ static NSInteger JBOListIndex(UINavigationController *nav) {
     Class listClass=NSClassFromString(@"JBOListController");
     if (!listClass) return -1;
     NSArray *vcs=nav.viewControllers;
-    for (NSUInteger i=0;i<vcs.count;i++) if ([vcs[i] isKindOfClass:listClass]) return (NSInteger)i;
+    for (NSUInteger i=0;i<vcs.count;i++) if ([[vcs objectAtIndex:i] isKindOfClass:listClass]) return (NSInteger)i;
     return -1;
 }
 
@@ -704,7 +704,7 @@ static NSString *JBOCallerSummary(void) {
     NSMutableString *out=[NSMutableString string];
     NSUInteger limit=MIN(stack.count,(NSUInteger)9);
     for (NSUInteger i=3;i<limit;i++) {
-        NSString *line=stack[i] ?: @"?";
+        NSString *line=[stack objectAtIndex:i] ?: @"?";
         if (line.length>90) line=[line substringToIndex:90];
         [out appendFormat:@"%@ ; ",line];
     }
@@ -764,7 +764,7 @@ static void JBOUncaught(NSException *exception) {
     NSArray<NSString *> *stack=exception.callStackSymbols;
     NSUInteger limit=MIN(stack.count,(NSUInteger)14);
     for (NSUInteger i=0;i<limit;i++) {
-        NSString *line=stack[i] ?: @"?";
+        NSString *line=[stack objectAtIndex:i] ?: @"?";
         if (line.length>100) line=[line substringToIndex:100];
         JBOLogLine(@"CRASH_AT %02lu %@",(unsigned long)i,line);
     }

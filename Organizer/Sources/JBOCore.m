@@ -134,11 +134,11 @@ static BOOL JBOValidEntryIconData(NSData *data) {
     const char **ids=calloc(MAX(n,1),sizeof(char *)),**preferred=calloc(MAX(m,1),sizeof(char *));
     size_t *indices=calloc(MAX(n,1),sizeof(size_t));
     if (!ids || !preferred || !indices) { free(ids); free(preferred); free(indices); return @[]; }
-    for (size_t i=0;i<n;i++) ids[i]=sorted[i].key.UTF8String;
-    for (size_t i=0;i<m;i++) preferred[i]=[order[i] UTF8String];
+    for (size_t i=0;i<n;i++) ids[i]=((JBOItem *)[sorted objectAtIndex:i]).key.UTF8String;
+    for (size_t i=0;i<m;i++) preferred[i]=[(NSString *)[order objectAtIndex:i] UTF8String];
     size_t count=JBOOrderIndices(ids,n,preferred,m,only,indices);
     NSMutableArray *result=[NSMutableArray arrayWithCapacity:count];
-    for (size_t i=0;i<count;i++) [result addObject:sorted[indices[i]]];
+    for (size_t i=0;i<count;i++) [result addObject:[sorted objectAtIndex:indices[i]]];
     free(ids); free(preferred); free(indices); return result;
 }
 - (BOOL)saveOrder:(NSArray<NSString *> *)keys favoritesOnly:(BOOL)only {
@@ -580,7 +580,7 @@ static NSArray<NSDictionary *> *JBORegistrations(void) {
 - (void)publishItems:(NSArray<JBOItem *> *)newItems notify:(BOOL)notify {
     BOOL changed=newItems.count!=self.catalogItems.count;
     if (!changed) for (NSUInteger n=0;n<newItems.count;n++) {
-        JBOItem *a=newItems[n],*b=self.catalogItems[n];
+        JBOItem *a=[newItems objectAtIndex:n],*b=[self.catalogItems objectAtIndex:n];
         if (a.specifier!=b.specifier || a.nativeOwner!=b.nativeOwner || ![a.key isEqual:b.key] || ![a.originalName isEqual:b.originalName]) { changed=YES; break; }
     }
     self.catalogItems=newItems;
